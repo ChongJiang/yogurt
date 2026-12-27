@@ -198,7 +198,7 @@ it('uses the approved summary copy and keeps a single search model and the one v
   expect(files.filter(m => m.file.startsWith('embed'))).toEqual([expect.objectContaining({ id: catalog.embedding.id, purpose: 'Helps you search across meetings.' })])
   // Parakeet, Cohere, the search model, and the voice model of Tell speakers apart
   expect(files.filter(m => m.file.startsWith('voices'))).toEqual([expect.objectContaining({ id: catalog.voices!.id, purpose: 'Tells speakers apart after a meeting.' })])
-  expect(files.find(m => m.id === catalog.cohere!.id)).toMatchObject({ name: 'Cohere Transcribe 2 Nano', purpose: 'Transcribes Spanish and 12 other languages.', file: join('asr', 'cohere-transcribe-2.0-nano-Q8_0.gguf') })
+  expect(files.find(m => m.id === catalog.cohere!.id)).toMatchObject({ name: 'Cohere Transcribe 2 Nano', purpose: 'Transcribes English and 12 other languages.', file: join('asr', 'cohere-transcribe-2.0-nano-Q8_0.gguf') })
   expect(files.find(m => m.id === catalog.sensevoice!.id)).toMatchObject({ name: 'SenseVoice-Small', purpose: 'Transcribes Chinese.', file: join('asr', 'sensevoice', 'model.int8.onnx') })
   expect(files).toHaveLength(catalog.asr.length + catalog.models.flatMap(m => m.builds).length + 5)
 })

@@ -842,7 +842,6 @@
   "Your current models keep working, and Yogurt downloads this one again if needed.": "当前模型仍可正常使用，Yogurt 会在需要时重新下载此模型。",
   "Writes summaries and answers questions.": "撰写摘要并回答问题。",
   "Transcribes English and 24 other languages.": "转录英语和其他 24 种语言。",
-  "Transcribes Spanish and 12 other languages.": "转录西班牙语和其他 12 种语言。",
   "Detects the language and transcribes when Parakeet can’t.": "检测语言，并在 Parakeet 无法转录时接手。",
   "Detects the spoken language for transcription.": "检测语音所用的语言以便转录。",
   "Transcribes languages Parakeet doesn’t cover and takes over if needed.": "转录 Parakeet 不支持的语言，并在需要时接手。",
@@ -1311,5 +1310,6 @@
   "Couldn't change the languages.": "无法保存语言设置。",
   "The language you dictate in.": "听写时使用的语言。",
   "Transcribes Chinese.": "转写中文。",
-  "Yogurt will transcribe this recording again after you stop. New words use the new languages now.": "停止录音后，Yogurt 会重新转写这段录音。接下来的内容会立即使用新的语言。"
+  "Yogurt will transcribe this recording again after you stop. New words use the new languages now.": "停止录音后，Yogurt 会重新转写这段录音。接下来的内容会立即使用新的语言。",
+  "Transcribes English and 12 other languages.": "转录英语和其他 12 种语言。"
 }

@@ -929,7 +929,6 @@
   "Your current models keep working, and Yogurt downloads this one again if needed.": "Současné modely dál fungují a Yogurt tento model podle potřeby stáhne znovu.",
   "Writes summaries and answers questions.": "Píše shrnutí a odpovídá na otázky.",
   "Transcribes English and 24 other languages.": "Přepisuje angličtinu a dalších 24 jazyků.",
-  "Transcribes Spanish and 12 other languages.": "Přepisuje španělštinu a dalších 12 jazyků.",
   "Detects the language and transcribes when Parakeet can’t.": "Rozpoznává jazyk a přepisuje, když to Parakeet nedokáže.",
   "Detects the spoken language for transcription.": "Rozpoznává jazyk řeči pro přepis.",
   "Transcribes languages Parakeet doesn’t cover and takes over if needed.": "Přepisuje jazyky, které Parakeet nezná, a v případě potřeby ho zastoupí.",
@@ -1448,5 +1447,6 @@
   "The language you dictate in.": "The language you dictate in.",
   "Transcribe again with these languages?": "Transcribe again with these languages?",
   "Transcribes Chinese.": "Transcribes Chinese.",
-  "Yogurt will transcribe this recording again after you stop. New words use the new languages now.": "Yogurt will transcribe this recording again after you stop. New words use the new languages now."
+  "Yogurt will transcribe this recording again after you stop. New words use the new languages now.": "Yogurt will transcribe this recording again after you stop. New words use the new languages now.",
+  "Transcribes English and 12 other languages.": "Přepisuje angličtinu a dalších 12 jazyků."
 }

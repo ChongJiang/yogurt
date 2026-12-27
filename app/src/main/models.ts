@@ -36,7 +36,7 @@ export function modelFiles(catalog: Catalog, installed?: Installed, parakeetOff 
     ...(catalog.parakeet ? [{ id: catalog.parakeet.id, name: catalog.parakeet.name,
       purpose: msg('Transcribes English and 24 other languages.'), file: join('asr', fileNameFor(catalog.parakeet.url)), sha256: catalog.parakeet.sha256 }] : []),
     ...(catalog.cohere ? [{ id: catalog.cohere.id, name: catalog.cohere.name,
-      purpose: msg('Transcribes Spanish and 12 other languages.'), file: join('asr', fileNameFor(catalog.cohere.url)), sha256: catalog.cohere.sha256 }] : []),
+      purpose: msg('Transcribes English and 12 other languages.'), file: join('asr', fileNameFor(catalog.cohere.url)), sha256: catalog.cohere.sha256 }] : []),
     ...(catalog.sensevoice ? [{ id: catalog.sensevoice.id, name: catalog.sensevoice.name,
       purpose: msg('Transcribes Chinese.'), file: join('asr', 'sensevoice', 'model.int8.onnx'), sha256: catalog.sensevoice.model.sha256,
       companions: [
