@@ -26,7 +26,7 @@ import { keys, onMac, osWords } from '../keys'
 import { applyLanguage } from '../i18n'
 import { flushOpenNotes } from '../noteAutosave'
 import { Dictionary } from '../components/Dictionary'
-import { SpokenSetting } from '../components/SpokenSetting'
+import { MainLanguagesSetting, languagesLabel } from '../components/MainLanguages'
 import { rememberedScroll, useScrollMemory } from '../useScrollMemory'
 import { MicMenu } from '../components/MicMenu'
 import { SettingsToggle } from '../components/SettingsToggle'
@@ -35,7 +35,6 @@ import { CalendarSettings } from '../components/CalendarSettings'
 import { PhoneSettings } from '../components/PhoneSettings'
 import { supportedKinds } from '../../../shared/platform'
 import { Swap, SwapText } from '../components/Swap'
-import { spokenLanguageName } from '../../../shared/spoken'
 import { cornerLinks } from '../components/cornerMenuModel'
 import { earlierStep, savingText, type Earlier } from '../autoExportProgress'
 
@@ -224,7 +223,7 @@ export function Settings({ revision = 0, indexing = false, focus }: { revision?:
         </>)}
         {detailPage('recording', 'language', t('Language'), () => <>
           <div data-testid="settings-language" className="settings-group">
-            <SpokenSetting />
+            <MainLanguagesSetting />
             <SummaryLanguage />
           </div>
         </>)}
@@ -399,7 +398,7 @@ export function Settings({ revision = 0, indexing = false, focus }: { revision?:
             </div>
           </LoadingContent></div>
           <div className="settings-group">
-            <SettingsDetailLink section="recording" detail="language" label={t('Language')} description={t('Choose languages for transcripts and summaries.')} value={prefs && (prefs.spoken === 'en' ? t('English only') : prefs.spoken === 'multi' ? t('Auto') : spokenLanguageName(prefs.spoken, language()))} />
+            <SettingsDetailLink section="recording" detail="language" label={t('Language')} description={t('Choose languages for transcripts and summaries.')} value={prefs && languagesLabel(prefs.languages, language())} />
           </div>
           <div className="settings-group"><LoadingContent pending={!prefs}>
             <div className="settings-row">

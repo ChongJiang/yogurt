@@ -95,7 +95,7 @@ export function DictationSettings({ page = 'main' }: { page?: 'main' | 'options'
         </SettingsToggle>
       </div>
       {/* shared with meetings, so they stay shown, but greyed out like the rest while dictation is off */}
-      <SpokenSetting disabled={!s.on} description={t('The same language is used for meeting transcripts.')} />
+      <SpokenSetting disabled={!s.on} description={t('The language you dictate in.')} />
       <div className="settings-row">
         <div className="settings-row-copy"><p className="settings-label" id="dictation-sounds-label">{t('Play sounds')}</p></div>
         <SettingsToggle data-testid="dictation-sounds" disabled={!s.on} role="switch" aria-checked={s.playSounds} aria-labelledby="dictation-sounds-label" className="settings-toggle"

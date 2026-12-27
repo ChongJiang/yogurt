@@ -115,6 +115,16 @@ export interface CatalogBinary {
   note?: string
 }
 
+/** SenseVoice-Small (Chinese first, punctuation built in) with its tokens (int8 ONNX files) */
+export interface CatalogSenseVoice {
+  id: string
+  name: string
+  license: string
+  attribution: string
+  model: { url: string; sha256: string; bytes: number }
+  tokens: { url: string; sha256: string; bytes: number }
+}
+
 export interface Catalog {
   version: 1
   models: CatalogModel[]
@@ -126,6 +136,8 @@ export interface Catalog {
   parakeetServer?: CatalogBinary
   /** Cohere Transcribe 2 Nano (run by transcribe.cpp): reads the languages it is best at, told which (app/src/main/asr/routes.ts) */
   cohere?: CatalogVoices
+  /** SenseVoice-Small (run by sherpa-onnx): reads Chinese first, with punctuation built in (app/src/main/asr/routes.ts) */
+  sensevoice?: CatalogSenseVoice
   embedding: CatalogEmbedding
   /** left out: nobody is told apart by voice */
   voices?: CatalogVoices

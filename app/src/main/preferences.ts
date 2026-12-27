@@ -2,7 +2,7 @@ import { appIconOf, isAppIcon, type AppIcon } from '../shared/appIcon'
 import { isRecordingIndicator, type RecordingIndicator } from '../shared/types'
 import { BrowserWindow, ipcMain, nativeTheme } from 'electron'
 import { BETA_FEATURES, betaOn, isBetaKey, type BetaKey } from '../shared/beta'
-import { meetingRemindersSetting, detectsMeetings, includesRecordingCredit, loadSettings, localeOf, recordingReminderOn, spokenSetting, stopsWhenCallEnds, updateSettings, visibilityOf, summaryLanguageSetting, transcriptionTimingSetting, summaryTimingSetting, tellsSpeakersApart } from './settings'
+import { meetingLanguagesSetting, meetingRemindersSetting, detectsMeetings, includesRecordingCredit, loadSettings, localeOf, recordingReminderOn, spokenSetting, stopsWhenCallEnds, updateSettings, visibilityOf, summaryLanguageSetting, transcriptionTimingSetting, summaryTimingSetting, tellsSpeakersApart } from './settings'
 import { systemLocale } from './locale'
 import { PERMISSION_KINDS, type PermissionKind, type Permissions } from './permissions'
 import { firstRunPlan, missing, nudge, pagesOf } from '../shared/onboarding'
@@ -11,7 +11,7 @@ import type { OnboardingPlan } from '../shared/types'
 import { cleanJargon } from '../shared/jargon'
 import { dictionaryError, dictionaryOf, dictionaryText, type DictionaryEntry } from '../shared/dictionary'
 import { isLocale, setLanguage } from '../shared/i18n'
-import { isSpoken, type Spoken } from '../shared/spoken'
+import { isLanguageCode, isSpoken, spokenLanguagesOf, type Spoken } from '../shared/spoken'
 
 const isKind = (k: unknown): k is PermissionKind => PERMISSION_KINDS.includes(k as PermissionKind)
 
@@ -107,7 +107,7 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     // what the Mac says, so a change in System Settings shows here
     // locale: every window (main, card, widget) shows the interface language
     // language: the one picked ('' is the Mac's); locale: the one in use; systemLocale: the Mac's, for the picker
-    return { meetingReminders: meetingRemindersSetting(s), detectMeetingsAutomatically: detectsMeetings(s), theme: s.theme ?? 'system', appIcon: appIconOf(s.appIcon), openAtLogin: d.loginOn(s.openAtLogin), showInMenuBar: visible.showInMenuBar, showNextMeeting: s.showNextMeeting !== false, tellSpeakersApart: tellsSpeakersApart(s), hideWhenSharing: shareProtectionAvailable && s.hideWhenSharing === true, recordingIndicator: visible.recordingIndicator, notchAvailable: os === 'darwin' && !!d.notchAvailable?.(), hasNotch: os === 'darwin' && (!!d.notchAvailable?.() || s.notchSeen === true || s.recordingIndicator === 'notch'), appVisibility: visible.showInMenuBar ? (visible.showInDock ? 'both' : 'menu-bar') : visible.showInDock ? 'dock' : 'none', language: isLocale(s.language) ? s.language : '', locale: localeOf(s, systemLocale()), systemLocale: systemLocale(), myName: s.myName?.trim() || d.macName(), macName: d.macName(), stopWhenCallEnds: stopsWhenCallEnds(s), recordingReminder: recordingReminderOn(s), liveTranscript: transcriptionTimingSetting(s) === 'live', transcriptionTiming: transcriptionTimingSetting(s), summaryTiming: summaryTimingSetting(s), notesModelRemoved: s.notesModelRemoved === true, includeRecordingCredit: includesRecordingCredit(s), beta: Object.fromEntries(BETA_FEATURES.map((f) => [f.key, betaOn(s, f.key)])) as Record<BetaKey, boolean>, keepRecordings: s.keepRecordings !== false, jargon: cleanJargon(s.jargon), dictionary: dictionaryOf(s.jargon, s.heardAs), spoken: spokenSetting(s), summaryLanguage: summaryLanguageSetting(s) }
+    return { meetingReminders: meetingRemindersSetting(s), detectMeetingsAutomatically: detectsMeetings(s), theme: s.theme ?? 'system', appIcon: appIconOf(s.appIcon), openAtLogin: d.loginOn(s.openAtLogin), showInMenuBar: visible.showInMenuBar, showNextMeeting: s.showNextMeeting !== false, tellSpeakersApart: tellsSpeakersApart(s), hideWhenSharing: shareProtectionAvailable && s.hideWhenSharing === true, recordingIndicator: visible.recordingIndicator, notchAvailable: os === 'darwin' && !!d.notchAvailable?.(), hasNotch: os === 'darwin' && (!!d.notchAvailable?.() || s.notchSeen === true || s.recordingIndicator === 'notch'), appVisibility: visible.showInMenuBar ? (visible.showInDock ? 'both' : 'menu-bar') : visible.showInDock ? 'dock' : 'none', language: isLocale(s.language) ? s.language : '', locale: localeOf(s, systemLocale()), systemLocale: systemLocale(), myName: s.myName?.trim() || d.macName(), macName: d.macName(), stopWhenCallEnds: stopsWhenCallEnds(s), recordingReminder: recordingReminderOn(s), liveTranscript: transcriptionTimingSetting(s) === 'live', transcriptionTiming: transcriptionTimingSetting(s), summaryTiming: summaryTimingSetting(s), notesModelRemoved: s.notesModelRemoved === true, includeRecordingCredit: includesRecordingCredit(s), beta: Object.fromEntries(BETA_FEATURES.map((f) => [f.key, betaOn(s, f.key)])) as Record<BetaKey, boolean>, keepRecordings: s.keepRecordings !== false, jargon: cleanJargon(s.jargon), dictionary: dictionaryOf(s.jargon, s.heardAs), spoken: spokenSetting(s), languages: meetingLanguagesSetting(s), summaryLanguage: summaryLanguageSetting(s) }
   }
   ipcMain.handle('settings:get', read)
   let reminderChange = 0
@@ -239,6 +239,14 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     return true
   }
   ipcMain.handle('settings:spoken', (_e, v: unknown) => { setSpoken(v) })
+  // the main languages of meetings (checkboxes); [] is Auto; true: saved
+  const setLanguages = (v: unknown): boolean => {
+    if (!Array.isArray(v) || v.some((x) => !isLanguageCode(x))) return false
+    updateSettings(d.file, { spokenLanguages: spokenLanguagesOf(v) })
+    d.onSpoken?.(spokenSetting(loadSettings(d.file)))
+    return true
+  }
+  ipcMain.handle('settings:languages', (_e, v: unknown) => setLanguages(v))
   ipcMain.handle('settings:menu-bar', (_e, on: unknown) => {
     if (os === 'darwin' || typeof on !== 'boolean') return
     updateSettings(d.file, { showInMenuBar: on ? undefined : false })
@@ -283,6 +291,6 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     d.setLogin(yes)
   })
   // AI apps (MCP) read and change these the same way Settings does
-  return { setRecordingIndicator, read, setJargon, setSpoken, setSummaryLanguage, setTranscriptionTiming, setSummaryTiming }
+  return { setRecordingIndicator, read, setJargon, setSpoken, setLanguages, setSummaryLanguage, setTranscriptionTiming, setSummaryTiming }
 }
 

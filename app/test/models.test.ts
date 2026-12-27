@@ -199,17 +199,18 @@ it('uses the approved summary copy and keeps a single search model and the one v
   // Parakeet, Cohere, the search model, and the voice model of Tell speakers apart
   expect(files.filter(m => m.file.startsWith('voices'))).toEqual([expect.objectContaining({ id: catalog.voices!.id, purpose: 'Tells speakers apart after a meeting.' })])
   expect(files.find(m => m.id === catalog.cohere!.id)).toMatchObject({ name: 'Cohere Transcribe 2 Nano', purpose: 'Transcribes Spanish and 12 other languages.', file: join('asr', 'cohere-transcribe-2.0-nano-Q8_0.gguf') })
-  expect(files).toHaveLength(catalog.asr.length + catalog.models.flatMap(m => m.builds).length + 4)
+  expect(files.find(m => m.id === catalog.sensevoice!.id)).toMatchObject({ name: 'SenseVoice-Small', purpose: 'Transcribes Chinese.', file: join('asr', 'sensevoice', 'model.int8.onnx') })
+  expect(files).toHaveLength(catalog.asr.length + catalog.models.flatMap(m => m.builds).length + 5)
 })
 
 it('lists the voice model of Tell speakers apart by its name, in use while that is switched on and removable once it is off', () => {
   const dir = mkdtempSync(join(tmpdir(), 'yogurt-models-voices-'))
   try {
     const voices = catalog.voices!
-    const file = join(dir, 'voices', 'nemo_en_titanet_large.onnx')
+    const file = join(dir, 'voices', '3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx')
     mkdirSync(join(dir, 'voices'), { recursive: true })
     writeFileSync(file, 'made-up weights'); writeFileSync(file + '.ok', voices.sha256)
-    expect(modelFiles(catalog).find(m => m.id === voices.id)).toMatchObject({ name: voices.name, purpose: 'Tells speakers apart after a meeting.', file: join('voices', 'nemo_en_titanet_large.onnx') })
+    expect(modelFiles(catalog).find(m => m.id === voices.id)).toMatchObject({ name: voices.name, purpose: 'Tells speakers apart after a meeting.', file: join('voices', '3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx') })
     let on = true
     const storage = createModelStorage({ dir, catalog, activity: () => ({ inUse: on ? [file] : [], downloads: new Map(), busy: false }) })
     // never among the "files left by older downloads"
@@ -224,6 +225,24 @@ it('lists the voice model of Tell speakers apart by its name, in use while that 
     const fetching = createModelStorage({ dir, catalog, activity: () => ({ inUse: [file], downloads: new Map([[file, 0.5]]), busy: false }) })
     expect(fetching.list().models[0]).toMatchObject({ id: voices.id, fraction: 0.5 })
     expect(fetching.remove(voices.id)).not.toBe('removed')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+it('lists SenseVoice with its tokens as one model and removes both files together', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'yogurt-models-sensevoice-'))
+  try {
+    const sv = catalog.sensevoice!
+    const model = join(dir, 'asr', 'sensevoice', 'model.int8.onnx')
+    const tokens = join(dir, 'asr', 'sensevoice', 'tokens.txt')
+    mkdirSync(dirname(tokens), { recursive: true })
+    writeFileSync(model, 'weights'); writeFileSync(model + '.ok', sv.model.sha256)
+    writeFileSync(tokens, 'tokens'); writeFileSync(tokens + '.ok', sv.tokens.sha256)
+    const storage = createModelStorage({ dir, catalog, activity: () => ({ inUse: [model], downloads: new Map(), busy: false }) })
+    expect(storage.list().models).toEqual([expect.objectContaining({ id: sv.id, name: 'SenseVoice-Small', bytes: 'weights'.length + 'tokens'.length + 64 + 64, inUse: true, blocked: 'in-use' })])
+    const offline = createModelStorage({ dir, catalog, activity: () => ({ inUse: [], downloads: new Map(), busy: false }) })
+    expect(offline.remove(sv.id)).toBe('removed')
+    expect(existsSync(model)).toBe(false); expect(existsSync(tokens)).toBe(false)
+    expect(offline.list().models).toEqual([])
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 

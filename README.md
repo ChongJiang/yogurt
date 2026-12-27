@@ -196,7 +196,7 @@ Meeting data stays local unless you share a note; Yogurt goes online for model d
 
 <br>
 
-> Yogurt downloads Cohere Transcribe 2 Nano (Apache-2.0) in the background when first needed and runs it through transcribe.cpp. Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) and Whisper both run through whisper.cpp. Depending on your computer, Yogurt uses Whisper large-v3-turbo or a smaller model. On supported Macs, Apple SpeechAnalyzer supplies live words while Cohere, Parakeet or Whisper produces the saved transcript. After a meeting, the other side's speakers are told apart by voice with TitaNet Large (NVIDIA, CC BY 4.0) through sherpa-onnx and ONNX Runtime. Summaries and answers use a local open-weight model from the Gemma 4, gpt-oss or Qwen3 families, chosen for your hardware and run through llama.cpp. The app uses Electron and needs no account.
+> Yogurt downloads Cohere Transcribe 2 Nano (Apache-2.0) in the background when first needed and runs it through transcribe.cpp. Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) and Whisper both run through whisper.cpp. Depending on your computer, Yogurt uses Whisper large-v3-turbo or a smaller model. On supported Macs, Apple SpeechAnalyzer supplies live words while Cohere, Parakeet or Whisper produces the saved transcript. After a meeting, the other side's speakers are told apart by voice with 3D-Speaker CAM++ (zh/en) (Apache-2.0) through sherpa-onnx and ONNX Runtime. Summaries and answers use a local open-weight model from the Gemma 4, gpt-oss or Qwen3 families, chosen for your hardware and run through llama.cpp. The app uses Electron and needs no account.
 
 </details>
 

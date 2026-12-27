@@ -198,7 +198,7 @@ https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
 
 <br>
 
-> Cohere Transcribe 2 Nano（Apache-2.0）は初めて必要になったときにバックグラウンドでダウンロードし、transcribe.cpp で実行します。Parakeet TDT 0.6B v3（NVIDIA、CC BY 4.0）と Whisper は whisper.cpp で実行します。Whisper はパソコンの性能に応じて large-v3-turbo またはより小さなモデルを使います。対応する Mac では Apple SpeechAnalyzer がリアルタイムの文字起こしを表示し、保存用の文字起こしは Cohere、Parakeet、Whisper のいずれかが作成します。会議後には、sherpa-onnx と ONNX Runtime を通じて TitaNet Large（NVIDIA、CC BY 4.0）を使い、通話相手側の話者を声で区別します。要約と回答には、Gemma 4、gpt-oss、Qwen3 の各シリーズから、重みが公開されているモデルをハードウェアに合わせて選び、llama.cpp でローカル実行します。アプリは Electron を使用し、アカウントは不要です。
+> Cohere Transcribe 2 Nano（Apache-2.0）は初めて必要になったときにバックグラウンドでダウンロードし、transcribe.cpp で実行します。Parakeet TDT 0.6B v3（NVIDIA、CC BY 4.0）と Whisper は whisper.cpp で実行します。Whisper はパソコンの性能に応じて large-v3-turbo またはより小さなモデルを使います。対応する Mac では Apple SpeechAnalyzer がリアルタイムの文字起こしを表示し、保存用の文字起こしは Cohere、Parakeet、Whisper のいずれかが作成します。会議後には、sherpa-onnx と ONNX Runtime を通じて 3D-Speaker CAM++ (zh/en) (Apache-2.0)を使い、通話相手側の話者を声で区別します。要約と回答には、Gemma 4、gpt-oss、Qwen3 の各シリーズから、重みが公開されているモデルをハードウェアに合わせて選び、llama.cpp でローカル実行します。アプリは Electron を使用し、アカウントは不要です。
 
 </details>
 

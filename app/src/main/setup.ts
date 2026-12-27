@@ -7,6 +7,7 @@ import type { SetupState } from '../shared/types'
 import { t } from '../shared/i18n'
 import { tooSlow, tooWeak } from './localCheck'
 import type { Spoken } from '../shared/spoken'
+import { enginesNeeded } from './asr/routes'
 
 /** What the speed check found on one computer (speedKey): the model kept (null: none keeps up) and each one's time over the clip's length */
 export type SpeedResult = { key: string; model: string | null; rtf: Record<string, number | null>; at: number; /** whisper had to leave the graphics card while it was timed */ gpuOff?: boolean
@@ -48,6 +49,10 @@ export type SetupDeps = {
   notesRemoved?: () => boolean
   /** Cohere is wanted from the start: the spoken language picked, or the computer's own, is one it reads first (asr/routes.ts) */
   cohereWanted?: () => boolean
+  /** SenseVoice-Small is wanted from the start: Chinese is one of the languages picked (asr/routes.ts) */
+  senseVoiceWanted?: () => boolean
+  /** The languages picked in Settings: only the models those languages need are downloaded and kept for later */
+  languages?: () => string[]
 }
 
 export type ParakeetDeps = {
@@ -72,6 +77,7 @@ export type Installed = { asr: string; /** whisper runs on the processor: it kep
   /** Parakeet's model, once it is downloaded, checked and (Windows and Linux) fast enough: it reads the languages it covers, asr the rest */ parakeet?: string
   /** with parakeet: the small whisper that hears which language a track is in (asr itself until a bigger one is there) */ lid?: string
   /** Cohere Transcribe, once downloaded: it reads the languages it is best at (asr/routes.ts) */ cohere?: string
+  /** SenseVoice-Small, once downloaded: it reads Chinese first (tokens.txt sits beside it) */ sensevoice?: string
   llm?: string; recommendedLlm?: string; /** meaning search across meetings; word search works without it */ embed?: string }
 
 /**
@@ -139,6 +145,10 @@ export class SetupController {
   private cohereItem: Item | undefined
   private cohereAsked = false
   private cohereListeners = new Set<() => void>()
+  /** SenseVoice-Small: the model and its tokens, fetched together the first time it is wanted */
+  private senseVoiceItems: { model: Item; tokens: Item } | undefined
+  private senseVoiceAsked = false
+  private senseVoiceListeners = new Set<() => void>()
 
   constructor(private deps: SetupDeps) {}
 
@@ -389,6 +399,29 @@ export class SetupController {
   /** called when Cohere is in (meetings read without it can be read again) */
   onCohere(cb: () => void) { this.cohereListeners.add(cb); return () => this.cohereListeners.delete(cb) }
 
+  /**
+   * Chinese is a language Yogurt reads first with SenseVoice-Small: the model and its tokens are fetched in the
+   * background, once. Until they are in, the other readers read Chinese, and it is read again once they are.
+   */
+  wantSenseVoice() {
+    const items = this.senseVoiceItems
+    if (this.senseVoiceAsked || !items || this.paths?.sensevoice) return
+    this.senseVoiceAsked = true
+    this.trackSpeech((this.speech ?? Promise.resolve()).then(async () => {
+      const bytes = items.model.bytes + items.tokens.bytes
+      console.info('ASR', `downloading SenseVoice-Small (${(bytes / 1e6).toFixed(0)} MB) in the background for Chinese`)
+      await this.fetch(items.tokens)
+      const path = await this.fetch(items.model)
+      if (!this.paths) return
+      this.paths = { ...this.paths, sensevoice: path }
+      console.info('ASR', 'SenseVoice-Small is in: from the next meeting it reads Chinese')
+      for (const l of this.senseVoiceListeners) { try { l() } catch (e) { console.error('SenseVoice listener failed', e) } }
+    }).catch((err) => { this.senseVoiceAsked = false; console.warn('ASR', 'SenseVoice-Small did not download; it is tried again when it is next wanted', err) }))
+  }
+
+  /** called when SenseVoice-Small is in (meetings read without it can be read again) */
+  onSenseVoice(cb: () => void) { this.senseVoiceListeners.add(cb); return () => this.senseVoiceListeners.delete(cb) }
+
   /** called when the bigger whisper is in next to Parakeet (meetings the small one had to read can be read again) */
   onWhisper(cb: () => void) { this.whisperListeners.add(cb); return () => this.whisperListeners.delete(cb) }
   private whisperLanded() { for (const l of this.whisperListeners) { try { l() } catch (e) { console.error('bigger whisper listener failed', e) } } }
@@ -464,11 +497,22 @@ export class SetupController {
       const lidModel = catalog.parakeet && catalog.asr.find((a) => a.id === catalog.parakeet!.languageId)
       const off = !this.deps.parakeet ? 'off' : !catalog.parakeet || !lidModel ? 'it is not in this catalog' : this.deps.parakeet.off()
       if (this.deps.parakeet && off) console.info('ASR', `Parakeet is not used, whisper reads every language: ${off}`)
-      const pk = off || !catalog.parakeet || !lidModel ? undefined : { deps: this.deps.parakeet!, item: asrItem(catalog.parakeet), lid: asrItem(lidModel), lidId: lidModel.id }
+      const allPk = off || !catalog.parakeet || !lidModel ? undefined : { deps: this.deps.parakeet!, item: asrItem(catalog.parakeet), lid: asrItem(lidModel), lidId: lidModel.id }
+      // Worden from Settings: only the readers these languages need are downloaded; Parakeet and the big whisper wait until heard
+      const needs = this.deps.languages ? enginesNeeded(this.deps.languages()) : undefined
+      const minimal = !!needs && !!needs.lid && !!lidModel && !needs.parakeet && !needs.whisper && (needs.cohere || needs.senseVoice)
+      const pk = minimal ? undefined : allPk
       this.whisperLater = undefined
       this.whisperAsked = false
       this.cohereItem = catalog.cohere && { url: catalog.cohere.url, sha256: catalog.cohere.sha256, bytes: catalog.cohere.bytes, dir: dirs.asr, fileName: fileNameFor(catalog.cohere.url) }
       this.cohereAsked = false
+      const sv = catalog.sensevoice
+      const svDir = join(dirs.asr, 'sensevoice')
+      this.senseVoiceItems = sv && {
+        model: { url: sv.model.url, sha256: sv.model.sha256, bytes: sv.model.bytes, dir: svDir, fileName: 'model.int8.onnx' },
+        tokens: { url: sv.tokens.url, sha256: sv.tokens.sha256, bytes: sv.tokens.bytes, dir: svDir, fileName: 'tokens.txt' },
+      }
+      this.senseVoiceAsked = false
       // whisper-server is built into the app (catalog.whisperServer.bundled), so only the speech model is downloaded for it.
       const starterItem = llmItem(dirs.llm, starter)
       this.firstItem = starterItem
@@ -499,7 +543,7 @@ export class SetupController {
       const keepMulti = keep && known?.multi && candidates.find((a) => a.id === known.multi!.model)
       let multi: Pick<Installed, 'asrMulti' | 'asrMultiCpu'> = {}
 
-      const waitFor: Item[] = pkFirst ? [pk.item, pk.lid] : [macHas ?? asrItem(speed ? keep ?? candidates[0] : asr.model), ...(keepMulti ? [asrItem(keepMulti)] : [])]
+      const waitFor: Item[] = minimal ? [asrItem(lidModel!)] : pkFirst ? [pk.item, pk.lid] : [macHas ?? asrItem(speed ? keep ?? candidates[0] : asr.model), ...(keepMulti ? [asrItem(keepMulti)] : [])]
       const total = waitFor.reduce((n, i) => n + i.bytes, 0)
       // room for the first notes model too, so it never runs out of disk after ready
       await this.checkDisk([...waitFor, ...(hasUpgrade || this.elsewhere() || this.removed() ? [] : [starterItem]), embedItem])
@@ -561,6 +605,7 @@ export class SetupController {
         }
       }
       if (asrPath) { /* Parakeet and the small whisper */ }
+      else if (minimal) asrPath = await get(asrItem(lidModel!))
       else if (macHas) asrPath = await get(macHas)
       else if (speed && keep) {
         asrPath = await get(asrItem(keep))
@@ -591,8 +636,12 @@ export class SetupController {
       // an earlier start already fetched (and timed) Parakeet next to the whisper this computer had
       if (pk && existing && !parakeet.parakeet && here(pk.item) && here(pk.lid) && (!pk.deps.measure || (speed ? parakeetKeepsUp(pkRtf) : this.tested(pk.item)))) parakeet = { parakeet: pathOf(pk.item), lid: pathOf(pk.lid) }
       const cohere = this.cohereItem && here(this.cohereItem) ? { cohere: pathOf(this.cohereItem) } : {}
-      this.paths = { asr: asrPath, ...how, ...multi, ...(smallerAsr.length ? { smallerAsr } : {}), ...parakeet, ...cohere }
-      console.info('ASR', parakeet.parakeet ? `Parakeet reads the languages it covers, whisper (${basename(asrPath)}) the rest` : `whisper (${basename(asrPath)}) reads every language`)
+      const svItem = this.senseVoiceItems
+      const sensevoice = svItem && [svItem.model, svItem.tokens].every(here) ? { sensevoice: pathOf(svItem.model) } : {}
+      const minimalLid = minimal ? { lid: asrPath } : {}
+      this.paths = { asr: asrPath, ...how, ...multi, ...(smallerAsr.length ? { smallerAsr } : {}), ...parakeet, ...minimalLid, ...cohere, ...sensevoice }
+      if (minimal) console.info('ASR', `whisper (${basename(asrPath)}) hears languages${needs!.senseVoice ? ', SenseVoice reads Chinese' : ''}${needs!.cohere ? ', Cohere reads the languages it knows' : ''}`)
+      else console.info('ASR', parakeet.parakeet ? `Parakeet reads the languages it covers, whisper (${basename(asrPath)}) the rest` : `whisper (${basename(asrPath)}) reads every language`)
       if (hasUpgrade) {
         this.paths.recommendedLlm = join(bigger!.dir, bigger!.fileName)
         if (isVerified(starterItem.dir, starterItem.fileName, this.sha(starterItem))) this.paths.llm = join(starterItem.dir, starterItem.fileName)
@@ -600,7 +649,29 @@ export class SetupController {
       this.set({ phase: 'ready', fraction: 1, notesUpgradeBytes: this.elsewhere() ? undefined : bigger?.bytes, notesUpgradeSkipped: skipped, notesUpgradeInstalled: hasUpgrade })
       this.startNotes(starterItem, embedItem)
       if (pk) this.startSpeech({ pk, existing, speed, key, pkRtf, whisperTimed, candidates, asrItem, hw, big: asrItem(asr.model) })
-      if (this.deps.cohereWanted?.()) this.wantCohere()
+      if (minimal) this.whisperLater = async () => {
+        if (!speed) {
+          const big = asrItem(asr.model)
+          if (!here(big)) console.info('ASR', `downloading ${big.fileName} in the background for the languages SenseVoice and Cohere do not cover`)
+          const path = await this.fetch(big)
+          if (this.paths) this.paths = { ...this.paths, asr: path }
+          console.info('ASR', `${big.fileName} is in: it reads the languages SenseVoice and Cohere do not cover`)
+          this.whisperLanded()
+          return
+        }
+        if (candidates[0]) await this.fetch(asrItem(candidates[0])).catch((err) => { if (!(err instanceof ChecksumError)) throw err })
+        await this.whenQuiet()
+        console.info('ASR', 'timing the whisper models in the background for the languages SenseVoice and Cohere do not cover')
+        const calm: SpeedDeps = { ...speed, measure: (path, o) => this.quietly(() => speed.measure(path, o)) }
+        const r = await this.timeSpeech(calm, candidates, (i) => this.fetch(i), asrItem, hw.gpu.kind !== 'none', { quiet: true, keep: this.paths?.lid })
+        if (!r.path || !this.paths) return
+        speed.save({ key, ...r.result, whisperTimed: true, at: Date.now() })
+        this.paths = { ...this.paths, asr: r.path, asrCpu: r.result.cpu ? true : undefined, asrAfterMeeting: r.result.afterMeeting ? true : undefined, asrMulti: r.multiPath, asrMultiCpu: r.result.multi?.cpu ? true : undefined }
+        console.info('ASR', `${r.result.model} reads the languages SenseVoice and Cohere do not cover${r.result.afterMeeting ? ', after the meeting' : ''}`)
+        if (this.paths.asr !== this.paths.lid) this.whisperLanded()
+      }
+      if (this.deps.cohereWanted?.() || needs?.cohere) this.wantCohere()
+      if (this.deps.senseVoiceWanted?.() || needs?.senseVoice) this.wantSenseVoice()
     } catch (err) {
       console.error('setup failed', err)
       this.set({ phase: 'error', fraction: this._state.fraction, message: friendly(err) })

@@ -349,14 +349,14 @@ describe('the voice model', () => {
   }
 
   it('is pinned in the catalog like the other models: a URL, a sha256, its size, an allowed licence with its credit', () => {
-    expect(item.url).toMatch(/^https:\/\/github\.com\/k2-fsa\/sherpa-onnx\/releases\/download\/[\w-]+\/nemo_en_titanet_large\.onnx$/)
+    expect(item.url).toMatch(/^https:\/\/github\.com\/k2-fsa\/sherpa-onnx\/releases\/download\/[\w-]+\/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced\.onnx$/)
     expect(item.sha256).toMatch(/^[a-f0-9]{64}$/)
-    expect(item.bytes).toBeGreaterThan(50e6)
-    expect(item.license).toBe('CC-BY-4.0')
+    expect(item.bytes).toBe(28_281_165)
+    expect(item.license).toBe('Apache-2.0')
     expect(licenses).toContain(item.license)
-    expect(item.attribution).toMatch(/TitaNet.*NVIDIA/)
-    expect(item.attribution).toMatch(/CC BY 4\.0/)
-    expect(item.attribution).toMatch(/converted/i)
+    expect(item.attribution).toMatch(/3D-Speaker CAM\+\+/)
+    expect(item.attribution).toMatch(/Apache-2\.0/)
+    expect(item.attribution).toMatch(/sherpa-onnx/)
   })
   it('no address or checksum is written into the code any more', () => {
     for (const f of ['index.ts', 'model.ts', 'process.ts', 'worker.ts']) {
@@ -371,7 +371,7 @@ describe('the voice model', () => {
     expect(model.path()).toBeUndefined()
     await Promise.all([model.ensure(), model.ensure()])
     expect(d.asked).toEqual([item.url])
-    expect(model.path()).toBe(join(dir, 'voices', 'nemo_en_titanet_large.onnx'))
+    expect(model.path()).toBe(join(dir, 'voices', '3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx'))
     expect(existsSync(model.path()!)).toBe(true)
     await model.ensure()
     expect(d.asked).toHaveLength(1)
@@ -403,10 +403,11 @@ describe("the credit the voice model's licence asks for, and the code that runs 
   const root = join(__dirname, '../..')
   const licence = (f: string) => readFileSync(join(root, 'app/resources/licenses', f), 'utf8')
   it('the licences shipped with the app have the credit, the converted-weights note and the licence text', () => {
-    const text = licence('titanet-large-CC-BY-4.0.txt')
-    expect(text).toMatch(/TitaNet Large by NVIDIA/)
-    expect(text).toMatch(/converted/i)
-    expect(text).toContain('Creative Commons Attribution 4.0 International Public License')
+    const text = licence('campplus-3dspeaker-Apache-2.0.txt')
+    expect(text).toMatch(/3D-Speaker CAM\+\+/)
+    expect(text).toMatch(/3D-Speaker team at Alibaba/)
+    expect(text).toContain('Apache License')
+    expect(text).toContain('Version 2.0')
   })
   it('sherpa-onnx and ONNX Runtime ship with their licences', () => {
     expect(licence('sherpa-onnx-Apache-2.0.txt')).toMatch(/Apache License\s+Version 2\.0/)
@@ -415,10 +416,10 @@ describe("the credit the voice model's licence asks for, and the code that runs 
   })
   it('the third-party notices and the README name them', () => {
     const notices = readFileSync(join(root, 'THIRD_PARTY_NOTICES.md'), 'utf8')
-    expect(notices).toMatch(/TitaNet Large.*NVIDIA.*CC BY 4\.0/)
+    expect(notices).toMatch(/3D-Speaker CAM\+\+ \(zh\/en\).*Apache-2\.0/)
     expect(notices).toMatch(/sherpa-onnx/)
     expect(notices).toMatch(/ONNX Runtime/)
-    expect(readFileSync(join(root, 'README.md'), 'utf8')).toMatch(/TitaNet Large \(NVIDIA, CC BY 4\.0\)/)
+    expect(readFileSync(join(root, 'README.md'), 'utf8')).toMatch(/3D-Speaker CAM\+\+ \(zh\/en\) \(Apache-2\.0\)/)
   })
 })
 

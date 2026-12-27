@@ -7,7 +7,7 @@ import { joinSaid, unspaced } from '../../shared/said'
 import { isPromptEcho, isSilenceGuess, isSubtitleCredit, withoutPromptLabel } from './hallucination'
 import { isPhantom, lineLevel } from './phantom'
 import { garbageSignal, garbageWatch, GARBAGE_MIN_CLEAR_MS, judgeable, parakeetCovers, parakeetPasses, parakeetSegments, shortAndUnsure, type HeardSegment, type ParakeetToken } from './parakeet'
-import { codeOf, cohereFirst, engineFor, type Engine } from './routes'
+import { codeOf, cohereFirst, engineFor, senseVoiceFirst, type Engine } from './routes'
 
 /** What a chunk turns into: lines on meeting time. The meeting and the speaker are added where they are saved. */
 export type Line = Omit<Segment, 'id' | 'meetingId' | 'speaker'> & {
@@ -125,6 +125,23 @@ type Opts = Target & {
   }
   /** a track is in a language Cohere reads first while Cohere is not there: it may be fetched (told once) */
   wantCohere?: () => void
+  /** SenseVoice-Small's server, for Chinese first (asr/routes.ts); it is not told a language */
+  sensevoice?: Target & {
+    /** sensevoice-server failed twice in a row on a track: the next reader in the table has the track for the rest of the meeting. never: it did not answer once in this meeting */
+    onFailed?: (f: { track: Track; error: unknown; never: boolean }) => void
+  }
+  /** a track is in a language SenseVoice reads first while it is not there: it may be fetched (told once) */
+  wantSenseVoice?: () => void
+  /** who reads a track changed: for the log and what follows from it (Parakeet's onEngine when left out) */
+  onEngine?: (track: Track, engine: Engine, why: string) => void
+  /**
+   * The languages meetings are expected in (Settings main languages checkboxes), read each time. More than one:
+   * every chunk's language is heard first with the small whisper (`lid`), then routed to that language's best reader
+   * (SenseVoice for Chinese, Cohere for English, ...). One or none: the single language / Auto ways as before.
+   */
+  languages?: () => string[]
+  /** the small whisper that hears each chunk's language in the language-set mode; none: the main whisper */
+  lid?: Target
 }
 
 /** a chunk takes well under its own length to transcribe: 4 times that (at least 30 s) means the server hung */
@@ -233,6 +250,8 @@ export const COHERE_MIN_MS = 4000
 export const cohereMaxTokens = (seconds: number): number => Math.min(512, 6 + Math.ceil(seconds * 12))
 /** failures of cohere-server in a row on a track before the next reader in the table takes the track for the rest of the meeting */
 export const COHERE_FAILURES = 2
+/** the same for sensevoice-server */
+export const SENSEVOICE_FAILURES = 2
 
 /**
  * A chunk under 4 s with the end of the audio before it on its track in front (silence where there is none), and
@@ -390,15 +409,32 @@ export function createCohereReader(t: Target, o: { signal?: AbortSignal; fetchFn
     const samples = unzeroed(led)
     const body = (await post(t, samples, { language, max_tokens: String(cohereMaxTokens(samples.length / 16000)) }, { ...o, timed: !opt?.partial, name: 'cohere-server' })) as { text?: string; truncated?: boolean; words?: Array<{ text: string; start: number; end: number }> }
     if (body.truncated) return null
-    // Chinese and Japanese are written without spaces between words
-    const unspaced = language === 'zh' || language === 'ja'
+    // Chinese and Japanese are written without spaces between words; a chunk told another language can still hold
+    // Chinese (people switch mid-chunk, or the small model heard it wrong): it gets the same full-width marks and lines
     const text = body.text?.trim() ?? ''
+    const unspaced = language === 'zh' || language === 'ja' || /[\u3040-\u30ff\u3400-\u9fff]/.test(text)
     if (unspaced) return linesOf(c, unspacedSegments(text, body.words ?? [], leadS, samples.length / 16000 - leadS, language === 'ja' ? '、' : '，'), '')
     // no word times (their alignment failed): the whole text over the chunk
     const words = body.words?.length ? body.words : text ? [{ text, start: leadS, end: samples.length / 16000 }] : []
     const tokens = words.filter((w) => (w.start + w.end) / 2 >= leadS)
       .map((w) => ({ text: `▁${w.text}`, start: Math.max(0, w.start - leadS), end: Math.max(0, w.end - leadS), logprob: 0 }))
     return linesOf(c, parakeetSegments(tokens), '')
+  }
+}
+
+/**
+ * Sends a chunk to sensevoice-server (SenseVoice-Small, punctuation built in) and makes Chinese
+ * lines of its answer: full text with punctuation, words only for their times (the reader matches them into the text).
+ * Null: nothing was heard; empty lines: the same.
+ */
+export function createSenseVoiceReader(t: Target, o: { signal?: AbortSignal; fetchFn?: typeof fetch } = {}) {
+  return async (c: Chunk, before?: Float32Array, opt?: { partial?: boolean }): Promise<Line[]> => {
+    const { samples: led, leadS } = leadIn(c.samples, before)
+    const samples = unzeroed(led)
+    const body = (await post(t, samples, {}, { ...o, timed: !opt?.partial, name: 'sensevoice-server' })) as { text?: string; words?: Array<{ text: string; start: number; end: number }> }
+    const text = body.text?.trim() ?? ''
+    if (!text) return []
+    return linesOf(c, unspacedSegments(text, body.words ?? [], leadS, samples.length / 16000 - leadS, '，'), '')
   }
 }
 
@@ -442,6 +478,15 @@ export function createTranscriber(o: Opts): Transcribe {
     toldUncovered.add(language)
     try { pk.onUncovered?.(language) } catch (e) { console.error('noting a language Parakeet does not cover failed', e) }
   }
+  const sv = o.sensevoice
+  const readSenseVoice = sv && createSenseVoiceReader(sv, { signal: o.signal, fetchFn: o.fetchFn })
+  /** tracks SenseVoice failed on twice in a row: the next reader in the table keeps them */
+  const svFell: Partial<Record<Track, boolean>> = {}
+  const svFailures: Partial<Record<Track, number>> = {}
+  let svAnswered = false
+  let svToldWanted = false
+  /** the last language a chunk was read in when the language set picks one per chunk (for partials and phantoms) */
+  const lastLanguage: Partial<Record<Track, string>> = {}
   const co = o.cohere
   const readCohere = co && createCohereReader(co, { signal: o.signal, fetchFn: o.fetchFn })
   /** tracks Cohere failed on twice in a row: the next reader in the table keeps them */
@@ -452,16 +497,20 @@ export function createTranscriber(o: Opts): Transcribe {
   const tails: Partial<Record<Track, Float32Array>> = {}
   let toldWanted = false
   const best = (track: Track, language: string | undefined, skip?: Engine) =>
-    engineFor({ parakeet: !!pk, cohere: !!co && !coFell[track], language, fellBack: fell[track] || !!pk?.handedOff?.(), skip })
+    engineFor({ parakeet: !!pk, cohere: !!co && !coFell[track], senseVoice: !!sv && !svFell[track], language, fellBack: fell[track] || !!pk?.handedOff?.(), skip })
   /** who reads a track in this language; skip: a reader set aside for this chunk only (not told) */
   const route = (track: Track, language: string | undefined, skip?: Engine): Engine => {
     const r = best(track, language, skip)
+    if (!sv && !svToldWanted && senseVoiceFirst(language)) {
+      svToldWanted = true
+      try { o.wantSenseVoice?.() } catch (e) { console.error('asking for SenseVoice failed', e) }
+    }
     if (!co && !toldWanted && cohereFirst(language)) {
       toldWanted = true
       try { o.wantCohere?.() } catch (e) { console.error('asking for Cohere failed', e) }
     }
     // not known yet: whisper only hears the language, nobody has the track
-    if ((pk || co) && language && !skip && reader[track] !== r.engine) { reader[track] = r.engine; try { pk?.onEngine?.(track, r.engine, r.why) } catch (e) { console.error('telling who reads a track failed', e) } }
+    if ((pk || co || sv) && language && !skip && reader[track] !== r.engine) { reader[track] = r.engine; try { (o.onEngine ?? pk?.onEngine)?.(track, r.engine, r.why) } catch (e) { console.error('telling who reads a track failed', e) } }
     return r.engine
   }
   /**
@@ -488,6 +537,32 @@ export function createTranscriber(o: Opts): Transcribe {
       if (last && !coFell[c.track]) {
         coFell[c.track] = true
         try { co!.onFailed?.({ track: c.track, error, never: !coAnswered }) } catch (e) { console.error('telling that Cohere failed did not work', e) }
+        route(c.track, language)
+      }
+      return null
+    }
+  }
+
+  /**
+   * SenseVoice's lines for a chunk in Chinese, or null when sensevoice-server failed (it won't start, crashed, answered
+   * with an error): the next reader in the table then reads the chunk. Two failures in a row and that reader keeps the
+   * track for the rest of the meeting.
+   */
+  const viaSenseVoice = async (c: Chunk, language: string, opt?: { partial?: boolean; heard?: string }): Promise<Line[] | null> => {
+    try {
+      const lines = await readSenseVoice!(c, tails[c.track], opt)
+      svFailures[c.track] = 0
+      svAnswered = true
+      if (lines.length && opt?.heard && !opt.partial) o.onLanguage?.(c.track, opt.heard, joinSaid(lines.map((l) => l.text)).length, true)
+      return lines
+    } catch (error) {
+      o.signal?.throwIfAborted()
+      const n = (svFailures[c.track] = (svFailures[c.track] ?? 0) + 1)
+      const last = n >= SENSEVOICE_FAILURES
+      console.warn(`ASR ${c.track}: sensevoice-server failed (${error instanceof Error ? error.message : String(error)}): the next reader reads this chunk${last ? ', and the track for the rest of this meeting' : ''}`)
+      if (last && !svFell[c.track]) {
+        svFell[c.track] = true
+        try { sv!.onFailed?.({ track: c.track, error, never: !svAnswered }) } catch (e) { console.error('telling that SenseVoice failed did not work', e) }
         route(c.track, language)
       }
       return null
@@ -579,10 +654,69 @@ export function createTranscriber(o: Opts): Transcribe {
     return gaveUp
   }
 
+  /** Which whisper hears each chunk's language when more than one main language is picked */
+  const detector = (): Target => o.lid ?? pk?.lid ?? o
+  /**
+   * How sure the small whisper has to be of a chunk's language in a language set: lower than a lock (0.8), because it
+   * hears 10–15 s chunks, where 0.75 for English or Chinese is usual; below it, whisper's own words stand.
+   */
+  const SET_MIN_PROB = 0.6
+
+  /**
+   * More than one main language (e.g. 中文 + English): hear each finished chunk's language with the small whisper, then
+   * read it with that language's best reader (SenseVoice for zh, Cohere for en, ...); a language not picked falls back
+   * through the same table; when the language cannot be heard, whisper's own auto reading stands.
+   */
+  const readBySet: Transcribe = async (c, opt) => {
+    if (opt?.partial) {
+      const had = lastLanguage[c.track]
+      return (await call(c, had ?? 'auto', true, false, had ? o : detector())).lines
+    }
+    const heard = await call(c, 'auto', false, true, detector())
+    const code = heard.language && heard.language !== 'auto' ? codeOf(heard.language) ?? heard.language : null
+    if (!code || heard.prob < SET_MIN_PROB) {
+      // could not hear the language: the main whisper's auto reading, as before
+      const r = detector() === o ? heard : await call(c, 'auto', false, true, o)
+      if (r.language && r.language !== 'auto') lastLanguage[c.track] = codeOf(r.language) ?? r.language
+      if (r.text.trim() && !isGarbled(r.text)) o.onLanguage?.(c.track, r.language, r.text.length, false)
+      return r.lines
+    }
+    lastLanguage[c.track] = code
+    const told = languageName(code)
+    let engine = route(c.track, code)
+    if (engine === 'sensevoice') {
+      const lines = await viaSenseVoice(c, code, { ...opt, heard: told })
+      if (lines) return lines
+      engine = route(c.track, code, 'sensevoice')
+    }
+    if (engine === 'cohere') {
+      const lines = await viaCohere(c, code, { ...opt, heard: told })
+      if (lines) return lines
+      engine = route(c.track, code, 'cohere')
+    }
+    if (engine === 'parakeet') {
+      const p = await viaParakeet(c, code)
+      if (p && p !== 'failed') {
+        if (p.text.trim()) o.onLanguage?.(c.track, told, p.text.length, false)
+        return p.lines
+      }
+    }
+    // whisper: the small whisper's reading is weak outside English; the main one reads it when it is a different model
+    const r = detector() === o ? heard : await call(c, code, false, false)
+    if (r.text.trim() && !isGarbled(r.text)) o.onLanguage?.(c.track, told, r.text.length, false)
+    return r.lines
+  }
+
   const read: Transcribe = async (c, opt) => {
+    if (!o.language?.() && (o.languages?.() ?? []).length > 1) return readBySet(c, opt)
     const forced = o.language?.()
     if (forced) {
       let engine = route(c.track, forced)
+      if (engine === 'sensevoice') {
+        const lines = await viaSenseVoice(c, forced, { ...opt, heard: languageName(forced) })
+        if (lines) return lines
+        engine = route(c.track, forced, 'sensevoice')
+      }
       if (engine === 'cohere') {
         const lines = await viaCohere(c, forced, { ...opt, heard: languageName(forced) })
         if (lines) return lines
@@ -613,6 +747,11 @@ export function createTranscriber(o: Opts): Transcribe {
     /** Parakeet has this track but not this chunk: whisper reads it with the language open, and the lock stays */
     let aside = false
     let engine = had && route(c.track, had)
+    if (had && engine === 'sensevoice') {
+      const lines = await viaSenseVoice(c, had, { ...opt, heard: had })
+      if (lines) return lines
+      engine = route(c.track, had, 'sensevoice')
+    }
     if (had && engine === 'cohere') {
       const lines = await viaCohere(c, had, { ...opt, heard: had })
       if (lines) return lines
@@ -636,6 +775,10 @@ export function createTranscriber(o: Opts): Transcribe {
     let byCohere = false
     if (co && !aside && !had && r.language !== 'auto' && r.text.trim() && r.prob >= MIN_LOCK_PROB && best(c.track, r.language).engine === 'cohere') {
       const lines = await viaCohere(c, r.language)
+      if (lines) { r = { ...r, lines, text: joinSaid(lines.map((l) => l.text)) }; byCohere = true }
+    }
+    if (sv && !byCohere && !aside && !had && r.language !== 'auto' && r.text.trim() && r.prob >= MIN_LOCK_PROB && best(c.track, r.language).engine === 'sensevoice') {
+      const lines = await viaSenseVoice(c, r.language)
       if (lines) { r = { ...r, lines, text: joinSaid(lines.map((l) => l.text)) }; byCohere = true }
     }
     if (pk && !byCohere && (aside || !had) && r.language !== 'auto' && r.text.trim()) {
@@ -694,10 +837,10 @@ export function createTranscriber(o: Opts): Transcribe {
    */
   return async (c, opt) => {
     const lines = await read(c, opt)
-    if (co && !opt?.partial) tails[c.track] = c.samples.slice(-(COHERE_MIN_MS / 1000) * 16000)
+    if ((co || sv) && !opt?.partial) tails[c.track] = c.samples.slice(-(COHERE_MIN_MS / 1000) * 16000)
     const levels = c.levels
     if (c.track !== 'them' || !levels) return lines
-    const language = o.language?.() ?? locked[c.track] ?? evidence[c.track]?.language
+    const language = o.language?.() ?? locked[c.track] ?? evidence[c.track]?.language ?? lastLanguage[c.track]
     const kept = lines.filter((l) => !isPhantom({ text: l.text, level: lineLevel(levels, c.startMs, l.startMs, l.endMs), language }))
     if (!opt?.partial && kept.length < lines.length) console.info(`ASR ${c.track}: ${lines.length - kept.length} short line(s) with no speech under them dropped`)
     return kept

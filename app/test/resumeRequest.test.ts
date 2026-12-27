@@ -5,7 +5,7 @@ import { Ask } from '../src/renderer/src/components/Chat'
 import { NoteMenu } from '../src/renderer/src/components/NoteMenu'
 import { Note, ManualSummary } from '../src/renderer/src/screens/Note'
 import { TranscriptionControl, TranscriptionNotice, type TranscriptNotice } from '../src/renderer/src/components/Transcription'
-import { SpokenMenu } from '../src/renderer/src/components/SpokenMenu'
+import { MainLanguagesMenu } from '../src/renderer/src/components/MainLanguages'
 import { motion } from '../src/renderer/src/motion'
 import { toasts } from '../src/renderer/src/components/TrashToast'
 import type { MeetingView, NoteView, SetupState, WidgetView } from '../src/shared/types'
@@ -59,7 +59,7 @@ async function render() {
   }
   for (let i = 0; i < 6; i++) await Promise.resolve()
 }
-function find(node: ReactNode, id: string | typeof NoteMenu | typeof Ask | typeof ManualSummary | typeof TranscriptionControl | typeof SpokenMenu): ReactElement<Record<string, unknown>> | undefined {
+function find(node: ReactNode, id: string | typeof NoteMenu | typeof Ask | typeof ManualSummary | typeof TranscriptionControl | typeof MainLanguagesMenu): ReactElement<Record<string, unknown>> | undefined {
   if (Array.isArray(node)) return node.map(child => find(child, id)).find(Boolean)
   if (!isValidElement<Record<string, unknown>>(node)) return
   return node.type === id || typeof node.type === 'function' && node.type.name === id || node.props.className === id || node.props.id === id || node.props['data-testid'] === id || node.props.testId === id ? node : find([node.props.children, node.props.primary] as ReactNode, id)
@@ -244,22 +244,22 @@ it.each(['recording', 'paused', 'transcribing', 'summarizing', 'done'] as const)
   ;(find(tree, 'note-transcript-toggle')!.props.onClick as (event: { detail: number }) => void)({ detail: 0 })
   await render()
   expect(find(tree, 'note-primary-tools')).toBeDefined()
-  expect(find(tree, SpokenMenu)).toBeDefined()
+  expect(find(tree, MainLanguagesMenu)).toBeDefined()
   // language, then search: nothing else sits in the row
   const tools = (find(tree, 'note-primary-tools')!.props.children as ReactNode[]).filter(isValidElement) as ReactElement<{ className?: string }>[]
-  expect(tools.map(tool => tool.props.className ?? tool.type)).toEqual([SpokenMenu, 'note-transcript-tools'])
+  expect(tools.map(tool => tool.props.className ?? tool.type)).toEqual([MainLanguagesMenu, 'note-transcript-tools'])
   expect(find(tree, 'Transcript')!.props).not.toHaveProperty('modeSlot')
   ;(find(tree, 'note-notes-tab')!.props.onClick as (event: { detail: number }) => void)({ detail: 0 })
   await render()
   expect(find(tree, 'note-primary-tools')).toBeUndefined()
-  expect(find(tree, SpokenMenu)).toBeUndefined()
+  expect(find(tree, MainLanguagesMenu)).toBeUndefined()
   if (live || phase === 'transcribing') {
     expect(find(tree, 'note-summary-tab')).toBeUndefined()
   } else {
     ;(find(tree, 'note-summary-tab')!.props.onClick as (event: { detail: number }) => void)({ detail: 0 })
     await render()
     expect(find(tree, 'note-primary-tools')).toBeUndefined()
-    expect(find(tree, SpokenMenu)).toBeUndefined()
+    expect(find(tree, MainLanguagesMenu)).toBeUndefined()
   }
 })
 

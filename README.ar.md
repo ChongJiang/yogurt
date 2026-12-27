@@ -198,7 +198,7 @@ https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
 
 <br>
 
-> ينزّل Yogurt نموذج Cohere Transcribe 2 Nano ‏(Apache-2.0) في الخلفية عند الحاجة إليه لأول مرة، ويشغّله عبر transcribe.cpp. يعمل كلّ من Parakeet TDT 0.6B v3 ‏(NVIDIA، ‏CC BY 4.0) وWhisper عبر whisper.cpp. ويكون نموذج Whisper إما large-v3-turbo أو نموذجًا أصغر بحسب جهازك. على أجهزة Mac المدعومة، يعرض Apple SpeechAnalyzer الكلمات أثناء الحديث، ويتولى Cohere أو Parakeet أو Whisper إنتاج النص الذي يُحفظ. بعد الاجتماع، يميّز Yogurt بين المتحدثين في الطرف الآخر من المكالمة بحسب أصواتهم باستخدام TitaNet Large ‏(NVIDIA، ‏CC BY 4.0) عبر sherpa-onnx وONNX Runtime. لكتابة الملخّصات والإجابات، يستخدم Yogurt نموذجًا محليًا مفتوح الأوزان من عائلات Gemma 4 أو gpt-oss أو Qwen3، يختاره بحسب مواصفات جهازك ويشغّله عبر llama.cpp. يستخدم التطبيق Electron ولا يتطلب حسابًا.
+> ينزّل Yogurt نموذج Cohere Transcribe 2 Nano ‏(Apache-2.0) في الخلفية عند الحاجة إليه لأول مرة، ويشغّله عبر transcribe.cpp. يعمل كلّ من Parakeet TDT 0.6B v3 ‏(NVIDIA، ‏CC BY 4.0) وWhisper عبر whisper.cpp. ويكون نموذج Whisper إما large-v3-turbo أو نموذجًا أصغر بحسب جهازك. على أجهزة Mac المدعومة، يعرض Apple SpeechAnalyzer الكلمات أثناء الحديث، ويتولى Cohere أو Parakeet أو Whisper إنتاج النص الذي يُحفظ. بعد الاجتماع، يميّز Yogurt بين المتحدثين في الطرف الآخر من المكالمة بحسب أصواتهم باستخدام 3D-Speaker CAM++ (zh/en) (Apache-2.0) عبر sherpa-onnx وONNX Runtime. لكتابة الملخّصات والإجابات، يستخدم Yogurt نموذجًا محليًا مفتوح الأوزان من عائلات Gemma 4 أو gpt-oss أو Qwen3، يختاره بحسب مواصفات جهازك ويشغّله عبر llama.cpp. يستخدم التطبيق Electron ولا يتطلب حسابًا.
 
 </details>
 

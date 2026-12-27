@@ -3,7 +3,7 @@ import { foldSmall } from './floor'
 import { learnNames, type HeardLine } from './learned'
 
 /**
- * Telling the voices of a recording apart, on its own audio: what each stretch of speech sounds like (NVIDIA TitaNet,
+ * Telling the voices of a recording apart, on its own audio: what each stretch of speech sounds like (3D-Speaker CAM++,
  * 1.5 s windows), then who is who (cluster.ts). The stretches are the transcript's own lines of that side: they are
  * already cut where people pause, and a name goes on a line anyway. (A separate segmentation pass found the same
  * speakers at several times the cost: on a 57-minute call it ran at about the length of the call.)

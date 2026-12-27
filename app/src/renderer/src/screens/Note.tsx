@@ -42,7 +42,7 @@ import { NoteAutosave, registerAutosave } from '../noteAutosave'
 import { People } from '../components/People'
 import { NoteDate } from '../components/NoteDate'
 import { StartRecording } from '../components/StartRecording'
-import { SpokenMenu } from '../components/SpokenMenu'
+import { MainLanguagesMenu } from '../components/MainLanguages'
 import { TemplateMenu } from '../components/TemplateMenu'
 import type { TemplateId } from '../../../shared/summaryTemplates'
 import type { Spoken } from '../../../shared/spoken'
@@ -523,7 +523,7 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
             {transcriptWorking && <span id="note-transcript-phase" hidden>{transcriptLabel}</span>}
             {hasEnhanced && (displayedProcessing || modelWaiting) && <span id="note-summary-phase" hidden>{displayedSummary?.description ?? summaryLabel ?? t('Transcribing…')}</span>}
             {primary === 'notes' && shown === 'enhanced' && generation && hasContent && notes.template !== undefined && <div className="note-primary-tools"><TemplateMenu key={id} template={notes.template} suggested={notes.suggestedTemplate} edited={notes.edited || editedHere} unavailable={generation.reason} onPick={(template) => void writeAgain(undefined, template)} /></div>}
-            {primary === 'transcript' && <div className="note-primary-tools">{!trashed && <SpokenMenu id={id} recording={recording} unavailable={!recording && !m.stopSavePending && hasAudio === false ? t('This meeting has no audio to transcribe again in another language.') : undefined} transcribe={spoken => runTranscript(true,spoken)} />}<div ref={setTranscriptToolbar} className="note-transcript-tools" /></div>}
+            {primary === 'transcript' && <div className="note-primary-tools">{!trashed && <MainLanguagesMenu id={id} recording={recording} unavailable={!recording && !m.stopSavePending && hasAudio === false ? t('This meeting has no audio to transcribe again in another language.') : undefined} transcribe={() => runTranscript(true)} />}<div ref={setTranscriptToolbar} className="note-transcript-tools" /></div>}
             <span data-testid="note-tab-indicator" className="note-tab-indicator" aria-hidden="true" />
           </div>
         </div>

@@ -933,7 +933,7 @@
   "Which {title} meeting do you mean, {dates}?": "Hvilket {title}-møde mener du, {dates}?",
   "another date": "en anden dato",
   "Read part of the transcript of {title}.": "Læste en del af udskriften af {title}.",
-  "Renaming meeting\u2026": "Omdøber mødet…",
+  "Renaming meeting…": "Omdøber mødet…",
   "Renamed meeting.": "Mødet er omdøbt.",
   "Rename undone.": "Omdøbning fortrudt.",
   "Read {title}": "Læste {title}",
@@ -1017,7 +1017,6 @@
   "{label}: {value}": "{label}: {value}",
   "Right {key}": "Højre {key}",
   "Hold to talk, or tap to start and stop.": "Hold nede for at tale, eller tryk for at starte og stoppe.",
-  "The same language is used for meeting transcripts.": "Sproget bruges også til mødetransskriptioner.",
   "Paste automatically": "Indsæt automatisk",
   "Put your words in the field you're typing in.": "Indsæt dine ord i det felt, du skriver i.",
   "Allow Accessibility to paste into other apps.": "Tillad Tilgængelighed for at indsætte i andre apps.",
@@ -1378,5 +1377,14 @@
   "A user interview or usability test, to learn how people work and what they need. Not selling or hiring.": "Et brugerinterview eller en brugertest for at lære, hvordan folk arbejder, og hvad de har brug for. Ikke salg eller ansættelse.",
   "A team plans a project or sprint: goals, scope, timeline and risks.": "Et team planlægger et projekt eller en sprint: mål, omfang, tidsplan og risici.",
   "A team looks back at finished work: what went well, what didn’t and what to change.": "Et team ser tilbage på afsluttet arbejde: hvad der gik godt, hvad der ikke gjorde, og hvad der skal ændres.",
-  "Use words or phrases of up to {limit} characters.": "Brug ord eller udtryk på højst {limit} tegn."
+  "Use words or phrases of up to {limit} characters.": "Brug ord eller udtryk på højst {limit} tegn.",
+  "Couldn't change the languages.": "Couldn't change the languages.",
+  "Couldn't load the languages.": "Couldn't load the languages.",
+  "Main languages": "Main languages",
+  "No languages picked: Auto detects every language.": "No languages picked: Auto detects every language.",
+  "Pick the languages your meetings are in. Other languages are still detected automatically.": "Pick the languages your meetings are in. Other languages are still detected automatically.",
+  "The language you dictate in.": "The language you dictate in.",
+  "Transcribe again with these languages?": "Transcribe again with these languages?",
+  "Transcribes Chinese.": "Transcribes Chinese.",
+  "Yogurt will transcribe this recording again after you stop. New words use the new languages now.": "Yogurt will transcribe this recording again after you stop. New words use the new languages now."
 }

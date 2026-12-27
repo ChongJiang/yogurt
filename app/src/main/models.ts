@@ -6,7 +6,7 @@ import { msg } from '../shared/i18n'
 import type { Installed } from './setup'
 import { fileNameFor } from './downloader'
 
-type ModelFile = { id: string; name: string; purpose: string; file: string; sha256: string }
+type ModelFile = { id: string; name: string; purpose: string; file: string; sha256: string; /** files that must be there beside the main one (tokens, punctuation) */ companions?: { file: string; sha256: string }[] }
 export type ModelActivity = { inUse: string[]; downloads: ReadonlyMap<string, number>; busy: boolean; installed?: Installed; parakeetOff?: boolean
   /** notes models kept as a backup while another AI writes the notes: not in use, and they can be removed */
   backup?: string[]
@@ -37,6 +37,11 @@ export function modelFiles(catalog: Catalog, installed?: Installed, parakeetOff 
       purpose: msg('Transcribes English and 24 other languages.'), file: join('asr', fileNameFor(catalog.parakeet.url)), sha256: catalog.parakeet.sha256 }] : []),
     ...(catalog.cohere ? [{ id: catalog.cohere.id, name: catalog.cohere.name,
       purpose: msg('Transcribes Spanish and 12 other languages.'), file: join('asr', fileNameFor(catalog.cohere.url)), sha256: catalog.cohere.sha256 }] : []),
+    ...(catalog.sensevoice ? [{ id: catalog.sensevoice.id, name: catalog.sensevoice.name,
+      purpose: msg('Transcribes Chinese.'), file: join('asr', 'sensevoice', 'model.int8.onnx'), sha256: catalog.sensevoice.model.sha256,
+      companions: [
+        { file: join('asr', 'sensevoice', 'tokens.txt'), sha256: catalog.sensevoice.tokens.sha256 },
+      ] }] : []),
     ...catalog.asr.map(m => ({
       id: m.id, name: m.name, purpose: whisperPurpose(fileNameFor(m.url)), file: join('asr', fileNameFor(m.url)), sha256: m.sha256,
     })),
@@ -53,7 +58,7 @@ export function modelFiles(catalog: Catalog, installed?: Installed, parakeetOff 
 /** Selected models stay protected while idle too: a recording or queued job can load them at any time. */
 export function modelsInUse(installed?: Installed, loadedNotes?: string): string[] {
   if (!installed) return loadedNotes ? [loadedNotes] : []
-  return [installed.asr, installed.asrMulti, installed.parakeet, installed.lid, installed.cohere, ...(installed.smallerAsr ?? []),
+  return [installed.asr, installed.asrMulti, installed.parakeet, installed.lid, installed.cohere, installed.sensevoice, ...(installed.smallerAsr ?? []),
     installed.llm, installed.recommendedLlm, installed.embed, loadedNotes].filter((p): p is string => !!p)
 }
 
@@ -90,15 +95,21 @@ export function createModelStorage(o: { dir: string; catalog: Catalog; activity(
       } })
     }
     for (const model of modelFiles(o.catalog, activity.installed, activity.parakeetOff)) {
-      const path = resolve(o.dir, model.file), marker = files.get(path + '.ok')
-      const fraction = downloads.get(path)
-      const verified = files.get(path)?.regular && marker?.regular && marker.bytes <= 128
-        && readFileSync(marker.path, 'utf8') === (o.sha256Override ?? model.sha256)
-      if (!verified && fraction === undefined && !inUse.has(path)) continue
-      const owned = ['', '.ok', '.tested', ...(fraction !== undefined ? ['.part'] : [])]
-        .map(suffix => files.get(path + suffix)).filter((f): f is File => !!f)
+      const specs = [{ file: model.file, sha256: model.sha256 }, ...(model.companions ?? [])]
+      const paths = specs.map(spec => resolve(o.dir, spec.file))
+      const fractions = paths.map(path => downloads.get(path)).filter((f): f is number => f !== undefined)
+      const fraction = fractions.length ? Math.min(...fractions) : undefined
+      const verified = specs.every((spec, i) => {
+        const path = paths[i], marker = files.get(path + '.ok')
+        return files.get(path)?.regular && marker?.regular && marker.bytes <= 128
+          && readFileSync(marker.path, 'utf8') === (o.sha256Override ?? spec.sha256)
+      })
+      const using = paths.some(path => inUse.has(path))
+      if (!verified && fraction === undefined && !using) continue
+      const owned = paths.flatMap(path => ['', '.ok', '.tested', ...(downloads.has(path) ? ['.part'] : [])]
+        .map(suffix => files.get(path + suffix))).filter((f): f is File => !!f)
       if (!owned.length && fraction === undefined) continue
-      add(model, owned, inUse.has(path), fraction, backup.has(path))
+      add(model, owned, using, fraction, paths.some(path => backup.has(path)))
     }
     if (files.size) {
       const leftovers = [...files.values()]

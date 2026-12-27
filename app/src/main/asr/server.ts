@@ -84,8 +84,8 @@ export function killStale(pidFile: string, deps: ProcessLookup = realLookup) {
 type Opts = {
   binary: string
   model: string
-  /** parakeet-server and cohere-server take the model, the address and the threads, and have no VAD or beam */
-  engine?: 'whisper' | 'parakeet' | 'cohere'
+  /** parakeet-server, cohere-server and sensevoice-server take the model, the address and the threads, and have no VAD or beam */
+  engine?: 'whisper' | 'parakeet' | 'cohere' | 'sensevoice'
   /** starts the program another way than as a program of its own: cohere-server runs in one of Electron's utility processes */
   fork?: (args: string[]) => ChildProcess
   /** the VAD model: whisper skips what isn't speech */
@@ -191,7 +191,7 @@ export function createWhisperServer(o: Opts) {
     p.stderr?.on('data', (d: Buffer) => {
       if (told) return
       err = (err + d.toString()).slice(-2000)
-      const dev = err.match(/(?:whisper|parakeet|cohere)_backend_init_gpu: using ((?:Metal|Vulkan|CUDA|ROCm|HIP|SYCL|OpenCL|CPU)\d*) backend/i)?.[1]
+      const dev = err.match(/(?:whisper|parakeet|cohere|sensevoice)_backend_init_gpu: using ((?:Metal|Vulkan|CUDA|ROCm|HIP|SYCL|OpenCL|CPU)\d*) backend/i)?.[1]
       if (dev) { told = true; console.info('ASR', `${name} runs on ${dev}`) }
     })
     const gone = new Promise<never>((_, reject) => {

@@ -879,7 +879,7 @@
   "Which {title} meeting do you mean, {dates}?": "你指的是哪次 {title} 會議，{dates}？",
   "another date": "其他日期",
   "Read part of the transcript of {title}.": "已閱讀《{title}》的部分逐字稿。",
-  "Renaming meeting\u2026": "正在重新命名會議…",
+  "Renaming meeting…": "正在重新命名會議…",
   "Renamed meeting.": "已重新命名會議。",
   "Rename undone.": "已復原名稱變更。",
   "Read {title}": "已閱讀「{title}」",
@@ -960,7 +960,6 @@
   "{label}: {value}": "{label}：{value}",
   "Right {key}": "右{key}",
   "Hold to talk, or tap to start and stop.": "按住說話，或按一下開始、再按一下停止。",
-  "The same language is used for meeting transcripts.": "會議逐字稿也使用相同語言。",
   "Paste automatically": "自動貼上",
   "Put your words in the field you're typing in.": "將你說的話填入正在輸入的欄位。",
   "Allow Accessibility to paste into other apps.": "允許輔助使用權限，以便貼上到其他 App。",
@@ -1303,5 +1302,14 @@
   "A user interview or usability test, to learn how people work and what they need. Not selling or hiring.": "使用者訪談或易用性測試，了解人們如何工作、需要什麼。不包括銷售或招募。",
   "A team plans a project or sprint: goals, scope, timeline and risks.": "團隊規劃專案或衝刺：目標、範圍、時程和風險。",
   "A team looks back at finished work: what went well, what didn’t and what to change.": "團隊回顧已完成的工作：哪些順利、哪些不順利、要改變什麼。",
-  "Use words or phrases of up to {limit} characters.": "請使用不超過 {limit} 個字元的詞語或片語。"
+  "Use words or phrases of up to {limit} characters.": "請使用不超過 {limit} 個字元的詞語或片語。",
+  "Couldn't change the languages.": "無法變更語言。",
+  "Couldn't load the languages.": "無法載入語言。",
+  "Main languages": "主要語言",
+  "No languages picked: Auto detects every language.": "未選擇語言：自動辨識所有語言。",
+  "Pick the languages your meetings are in. Other languages are still detected automatically.": "選擇會議中使用的語言。其他語言仍會自動辨識。",
+  "The language you dictate in.": "你聽寫時使用的語言。",
+  "Transcribe again with these languages?": "用這些語言重新轉寫？",
+  "Transcribes Chinese.": "轉寫中文。",
+  "Yogurt will transcribe this recording again after you stop. New words use the new languages now.": "停止錄音後，Yogurt 會重新轉寫這段錄音。接下來的內容會立即使用新的語言。"
 }

@@ -976,7 +976,7 @@
   "Which {title} meeting do you mean, {dates}?": "Kterou schůzku {title} máte na mysli, {dates}?",
   "another date": "jiné datum",
   "Read part of the transcript of {title}.": "Přečtena část přepisu schůzky {title}.",
-  "Renaming meeting\u2026": "Přejmenovávám schůzku…",
+  "Renaming meeting…": "Přejmenovávám schůzku…",
   "Renamed meeting.": "Schůzka přejmenována.",
   "Rename undone.": "Přejmenování vráceno zpět.",
   "Read {title}": "Přečteno „{title}“",
@@ -1062,7 +1062,6 @@
   "{label}: {value}": "{label}: {value}",
   "Right {key}": "Pravý {key}",
   "Hold to talk, or tap to start and stop.": "Podržte a mluvte, nebo stisknutím spusťte a zastavte.",
-  "The same language is used for meeting transcripts.": "Stejný jazyk se používá i pro přepisy schůzek.",
   "Paste automatically": "Vkládat automaticky",
   "Put your words in the field you're typing in.": "Vloží vaše slova do pole, do kterého píšete.",
   "Allow Accessibility to paste into other apps.": "Povolte Zpřístupnění pro vkládání do jiných aplikací.",
@@ -1440,5 +1439,14 @@
   "A user interview or usability test, to learn how people work and what they need. Not selling or hiring.": "Rozhovor s uživatelem nebo test použitelnosti: jak lidé pracují a co potřebují. Ne prodej ani nábor.",
   "A team plans a project or sprint: goals, scope, timeline and risks.": "Tým plánuje projekt nebo sprint: cíle, rozsah, časový plán a rizika.",
   "A team looks back at finished work: what went well, what didn’t and what to change.": "Tým se ohlíží za hotovou prací: co se povedlo, co ne a co změnit.",
-  "Use words or phrases of up to {limit} characters.": "Použijte slova nebo fráze do {limit} znaků."
+  "Use words or phrases of up to {limit} characters.": "Použijte slova nebo fráze do {limit} znaků.",
+  "Couldn't change the languages.": "Couldn't change the languages.",
+  "Couldn't load the languages.": "Couldn't load the languages.",
+  "Main languages": "Main languages",
+  "No languages picked: Auto detects every language.": "No languages picked: Auto detects every language.",
+  "Pick the languages your meetings are in. Other languages are still detected automatically.": "Pick the languages your meetings are in. Other languages are still detected automatically.",
+  "The language you dictate in.": "The language you dictate in.",
+  "Transcribe again with these languages?": "Transcribe again with these languages?",
+  "Transcribes Chinese.": "Transcribes Chinese.",
+  "Yogurt will transcribe this recording again after you stop. New words use the new languages now.": "Yogurt will transcribe this recording again after you stop. New words use the new languages now."
 }

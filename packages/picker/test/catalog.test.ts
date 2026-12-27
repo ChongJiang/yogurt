@@ -33,12 +33,12 @@ describe('validateCatalog', () => {
     const r = validateCatalog(real, licenses)
     if (!r.ok) throw new Error(r.errors.join('; '))
     const v = r.catalog.voices!
-    expect(v.url).toMatch(/^https:\/\/github\.com\/k2-fsa\/sherpa-onnx\/releases\/download\/[\w-]+\/nemo_en_titanet_large\.onnx$/)
+    expect(v.url).toMatch(/^https:\/\/github\.com\/k2-fsa\/sherpa-onnx\/releases\/download\/[\w-]+\/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced\.onnx$/)
     expect(v.sha256).toMatch(sha)
-    expect(v.bytes).toBe(101_405_493)
-    expect(v.license).toBe('CC-BY-4.0')
-    expect(v.attribution).toMatch(/NVIDIA/)
-    expect(validateCatalog(real, licenses.filter((l) => l !== 'CC-BY-4.0')).ok).toBe(false)
+    expect(v.bytes).toBe(28_281_165)
+    expect(v.license).toBe('Apache-2.0')
+    expect(v.attribution).toMatch(/3D-Speaker/)
+    expect(validateCatalog(real, licenses.filter((l) => l !== 'Apache-2.0')).ok).toBe(false)
     expect(validateCatalog({ ...shipped, voices: { ...v, sha256: 'not-a-hash' } }, licenses).ok).toBe(false)
   })
   it('a catalog without a voice model is still a catalog (nobody is told apart by voice)', () => {

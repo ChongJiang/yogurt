@@ -952,7 +952,7 @@
   "Which {title} meeting do you mean, {dates}?": "La care întâlnire {title} vă referiți, {dates}?",
   "another date": "altă dată",
   "Read part of the transcript of {title}.": "A fost citită o parte din transcrierea întâlnirii {title}.",
-  "Renaming meeting\u2026": "Se redenumește întâlnirea…",
+  "Renaming meeting…": "Se redenumește întâlnirea…",
   "Renamed meeting.": "Întâlnirea a fost redenumită.",
   "Rename undone.": "Redenumirea a fost anulată.",
   "Read {title}": "S-a citit „{title}”",
@@ -1036,7 +1036,6 @@
   "{label}: {value}": "{label}: {value}",
   "Right {key}": "{key} dreapta",
   "Hold to talk, or tap to start and stop.": "Ține apăsat ca să vorbești, sau apasă ca să începi și să oprești.",
-  "The same language is used for meeting transcripts.": "Aceeași limbă este folosită și pentru transcrierile ședințelor.",
   "Paste automatically": "Lipește automat",
   "Put your words in the field you're typing in.": "Pune cuvintele tale în câmpul în care scrii.",
   "Allow Accessibility to paste into other apps.": "Permite Accesibilitatea pentru a lipi în alte aplicații.",
@@ -1407,5 +1406,14 @@
   "A user interview or usability test, to learn how people work and what they need. Not selling or hiring.": "Un interviu cu un utilizator sau un test de utilizabilitate, pentru a afla cum lucrează oamenii și de ce au nevoie. Nu vânzare sau angajare.",
   "A team plans a project or sprint: goals, scope, timeline and risks.": "O echipă planifică un proiect sau un sprint: obiective, amploare, calendar și riscuri.",
   "A team looks back at finished work: what went well, what didn’t and what to change.": "O echipă privește înapoi la munca încheiată: ce a mers bine, ce nu și ce trebuie schimbat.",
-  "Use words or phrases of up to {limit} characters.": "Folosește cuvinte sau expresii de cel mult {limit} caractere."
+  "Use words or phrases of up to {limit} characters.": "Folosește cuvinte sau expresii de cel mult {limit} caractere.",
+  "Couldn't change the languages.": "Couldn't change the languages.",
+  "Couldn't load the languages.": "Couldn't load the languages.",
+  "Main languages": "Main languages",
+  "No languages picked: Auto detects every language.": "No languages picked: Auto detects every language.",
+  "Pick the languages your meetings are in. Other languages are still detected automatically.": "Pick the languages your meetings are in. Other languages are still detected automatically.",
+  "The language you dictate in.": "The language you dictate in.",
+  "Transcribe again with these languages?": "Transcribe again with these languages?",
+  "Transcribes Chinese.": "Transcribes Chinese.",
+  "Yogurt will transcribe this recording again after you stop. New words use the new languages now.": "Yogurt will transcribe this recording again after you stop. New words use the new languages now."
 }

@@ -198,7 +198,7 @@ Dữ liệu cuộc họp được giữ trên máy trừ khi bạn chia sẻ ghi
 
 <br>
 
-> Yogurt tải Cohere Transcribe 2 Nano (Apache-2.0) ở chế độ nền khi cần dùng lần đầu và chạy mô hình này qua transcribe.cpp. Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) và Whisper đều chạy qua whisper.cpp. Tùy cấu hình máy, Yogurt dùng Whisper large-v3-turbo hoặc một mô hình nhỏ hơn. Trên các máy Mac được hỗ trợ, Apple SpeechAnalyzer chép lời trực tiếp, còn Cohere, Parakeet hoặc Whisper tạo bản chép lời để lưu lại. Sau cuộc họp, Yogurt dùng TitaNet Large (NVIDIA, CC BY 4.0) qua sherpa-onnx và ONNX Runtime để phân biệt người nói ở đầu bên kia dựa vào giọng nói. Để tóm tắt và trả lời câu hỏi, Yogurt chọn một mô hình có trọng số mở thuộc họ Gemma 4, gpt-oss hoặc Qwen3 phù hợp với phần cứng của bạn rồi chạy ngay trên máy qua llama.cpp. Ứng dụng dùng Electron và không yêu cầu tài khoản.
+> Yogurt tải Cohere Transcribe 2 Nano (Apache-2.0) ở chế độ nền khi cần dùng lần đầu và chạy mô hình này qua transcribe.cpp. Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) và Whisper đều chạy qua whisper.cpp. Tùy cấu hình máy, Yogurt dùng Whisper large-v3-turbo hoặc một mô hình nhỏ hơn. Trên các máy Mac được hỗ trợ, Apple SpeechAnalyzer chép lời trực tiếp, còn Cohere, Parakeet hoặc Whisper tạo bản chép lời để lưu lại. Sau cuộc họp, Yogurt dùng 3D-Speaker CAM++ (zh/en) (Apache-2.0) qua sherpa-onnx và ONNX Runtime để phân biệt người nói ở đầu bên kia dựa vào giọng nói. Để tóm tắt và trả lời câu hỏi, Yogurt chọn một mô hình có trọng số mở thuộc họ Gemma 4, gpt-oss hoặc Qwen3 phù hợp với phần cứng của bạn rồi chạy ngay trên máy qua llama.cpp. Ứng dụng dùng Electron và không yêu cầu tài khoản.
 
 </details>
 

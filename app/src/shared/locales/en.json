@@ -392,7 +392,7 @@
     "other": "Searched by meaning and found {count} meetings."
   },
   "Read part of the transcript of {title}.": "Read part of the transcript of {title}.",
-  "Renaming meeting\u2026": "Renaming meeting…",
+  "Renaming meeting…": "Renaming meeting…",
   "Renamed meeting.": "Renamed meeting.",
   "Rename undone.": "Rename undone.",
   "Read {title}": "Read {title}",
@@ -483,7 +483,6 @@
   "Clear {filter}": "Clear {filter}",
   "{label}: {value}": "{label}: {value}",
   "Hold to talk, or tap to start and stop.": "Hold to talk, or tap to start and stop.",
-  "The same language is used for meeting transcripts.": "The same language is used for meeting transcripts.",
   "Paste automatically": "Paste automatically",
   "Put your words in the field you're typing in.": "Put your words in the field you're typing in.",
   "Allow Accessibility to paste into other apps.": "Allow Accessibility to paste into other apps.",
@@ -754,5 +753,14 @@
   "Keyboard settings": "Keyboard settings",
   "Turn on Yogurt": "Turn on Yogurt",
   "If it’s missing, drag the icon into the list.": "If it’s missing, drag the icon into the list.",
-  "Choose templates, the notes model and copied-summary credit.": "Choose templates, the notes model and copied-summary credit."
+  "Choose templates, the notes model and copied-summary credit.": "Choose templates, the notes model and copied-summary credit.",
+  "Main languages": "Main languages",
+  "Pick the languages your meetings are in. Other languages are still detected automatically.": "Pick the languages your meetings are in. Other languages are still detected automatically.",
+  "No languages picked: Auto detects every language.": "No languages picked: Auto detects every language.",
+  "Transcribe again with these languages?": "Transcribe again with these languages?",
+  "Couldn't load the languages.": "Couldn't load the languages.",
+  "Couldn't change the languages.": "Couldn't change the languages.",
+  "The language you dictate in.": "The language you dictate in.",
+  "Transcribes Chinese.": "Transcribes Chinese.",
+  "Yogurt will transcribe this recording again after you stop. New words use the new languages now.": "Yogurt will transcribe this recording again after you stop. New words use the new languages now."
 }

@@ -2,7 +2,7 @@ import type { AppIcon } from '../shared/appIcon'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { isLocale } from '../shared/i18n'
-import { spokenOf, type Spoken } from '../shared/spoken'
+import { languageSet, spokenOf, type Spoken } from '../shared/spoken'
 import { isRecordingIndicator, type RecordingIndicator, type TranscriptionTiming, type SummaryTiming } from '../shared/types'
 import type { MeetingReminders } from '../shared/preCall'
 
@@ -36,6 +36,8 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   asrReread?: string[]
   /** meetings read without Cohere while it was still downloading: read again from their recordings once it is in (asr/reread.ts) */
   asrRereadCohere?: string[]
+  /** meetings read without SenseVoice-Small while it was still downloading: read again once it is in (asr/reread.ts) */
+  asrRereadSenseVoice?: string[]
   /** Windows and Linux: the notes engine found the graphics card with Vulkan, not its default (CUDA) build (#32) */
   notesGpuBackend?: 'vulkan'
   /** Windows and Linux: the most layers this notes model may put on the graphics card, after it ran out of memory with more (#165); 0: the processor */
@@ -106,8 +108,10 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   summaryTemplates?: import('../shared/summaryTemplates').SavedTemplate[]
   /** Settings → Dictation: off until turned on; the shortcut as an Electron accelerator (shared/dictation.ts) */
   dictation?: { on?: boolean; shortcut?: string; pasteDeferred?: boolean; playSounds?: boolean; pasteAutomatically?: boolean; restoreClipboard?: boolean; muteOthers?: boolean; showWords?: boolean }
-  /** the language people speak in meetings: English only unless 'multi' or another language's code (shared/spoken.ts) */
+  /** the language people speak in meetings: English only unless 'multi' or another language's code (shared/spoken.ts); dictation and the old single picker */
   spoken?: Spoken
+  /** the main languages of meetings (Settings → Language checkboxes): whisper codes; empty = Auto; missing = use spoken */
+  spokenLanguages?: string[]
   /** the default for newly written summaries; the meeting's language when left out */
   summaryLanguage?: string
   /** a copy of each meeting goes to autoExportFolder as Markdown (autoExport.ts); off unless turned on */
@@ -132,6 +136,9 @@ export function beginReminderOnboarding(file: string): void {
 
 /** "English only" unless Multi-language or another language was picked */
 export const spokenSetting = (s: Settings): Spoken => spokenOf(s.spoken)
+
+/** the languages meetings are expected in (spokenLanguages checkboxes, else the old single spoken choice) */
+export const meetingLanguagesSetting = (s: Pick<Settings, 'spoken' | 'spokenLanguages'>): string[] => languageSet(s)
 
 export const transcriptionTimingSetting = (s: Settings): TranscriptionTiming =>
   s.transcriptionTiming === 'manual' || s.transcriptionTiming === 'after-call' || s.transcriptionTiming === 'live' ? s.transcriptionTiming : s.liveTranscript === false ? 'after-call' : 'live'

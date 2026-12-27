@@ -42,7 +42,7 @@ import { isFake, isPreview, modelsFolder, userDataDir } from './paths'
 import { ensureDesktopEntry } from './linuxDesktopEntry'
 import { linkInArgs, linkRoute, registersLinks } from './meetingLink'
 import { logToFile, watchMainThread } from './log'
-import { beginReminderOnboarding, meetingRemindersSetting, detectsMeetings, includesRecordingCredit, tellsSpeakersApart, loadSettings, localeOf, keepsRecording, recordingReminderOn, spokenSetting, stopsWhenCallEnds, updateSettings, migrateVisibility, visibilityOf, summaryLanguageSetting } from './settings'
+import { beginReminderOnboarding, meetingRemindersSetting, detectsMeetings, includesRecordingCredit, tellsSpeakersApart, loadSettings, localeOf, keepsRecording, recordingReminderOn, spokenSetting, meetingLanguagesSetting, stopsWhenCallEnds, updateSettings, migrateVisibility, visibilityOf, summaryLanguageSetting } from './settings'
 import { CALL_GONE_MS, callOnMic, micPids, useCallApps, watchEveryMs, type MicApp } from './detect'
 import { regionLocale, systemLocale } from './locale'
 import { onLanguage, setLanguage, t } from '../shared/i18n'
@@ -66,7 +66,7 @@ import { asrFor, SetupController } from './setup'
 import { fakeMeasure, fakeParakeetMeasure, fakeParakeetTry, measureParakeet, measureSpeed, speedClipPath, speedStore, stopTiming } from './asr/speedCheck'
 import { killStale, parakeetServerPath, vadModelPath, whisperServerPath } from './asr/server'
 import { asrKillSwitch, needsWhisper } from './asr/parakeet'
-import { cohereFirst } from './asr/routes'
+import { cohereFirst, enginesNeeded } from './asr/routes'
 import { createRereads } from './asr/reread'
 import { openStore, type Store } from './store'
 import { calendars, eventIds, linkMissLine, matchesEvent, setCalendarEnabled, setCalendarSelection, setCalendarOwnEmail, calendarStatus, createCalendarWatch, createHelperRunner, helperPath, killAllHelpers, refreshCalendarStatus, requestCalendarAccess, runHelper, setCalendarLinkSource, systemCalendarStatus, setCalendarSupported, setHelper, upcoming, type CalEvent } from './calendar'
@@ -338,15 +338,23 @@ function createSetup(): SetupController {
     notesElsewhere: () => !!loadSettings(join(userDataDir(), 'settings.json')).notesAi,
     notesRemoved: () => loadSettings(join(userDataDir(), 'settings.json')).notesModelRemoved === true,
     cohereWanted,
+    senseVoiceWanted,
+    languages: languagesNow,
   })
 }
 /** the kill switch (YOGURT_ASR=whisper, or "asr": "whisper" in settings.json): whisper reads everything, as before Parakeet and Cohere existed */
 const asrOff = (): string | null => asrKillSwitch(process.env, loadSettings(join(userDataDir(), 'settings.json')))
-/** Cohere is wanted now: the spoken language picked, or (Multi-language) the computer's own, is one it reads first */
+/** the main languages picked in Settings (empty: Auto) */
+const languagesNow = (): string[] => meetingLanguagesSetting(loadSettings(join(userDataDir(), 'settings.json')))
+/** Cohere is wanted now: one of the main languages (or, with none picked, the computer's own) is one it reads first */
 const cohereWanted = (): boolean => {
-  const s = loadSettings(join(userDataDir(), 'settings.json')), spoken = spokenSetting(s)
+  const s = loadSettings(join(userDataDir(), 'settings.json')), langs = meetingLanguagesSetting(s)
+  if (langs.length) return !asrOff() && enginesNeeded(langs).cohere
+  const spoken = spokenSetting(s)
   return !asrOff() && cohereFirst(spoken === 'multi' ? localeOf(s, systemLocale()) : spoken)
 }
+/** SenseVoice-Small is wanted now: Chinese is one of the main languages */
+const senseVoiceWanted = (): boolean => !asrOff() && enginesNeeded(languagesNow()).senseVoice
 /** why Parakeet is not used: the kill switch (YOGURT_ASR=whisper, or "asr": "whisper" in settings.json), or a build without parakeet-server */
 const parakeetOff = (): string | null => asrOff()
   ?? (isFake() || existsSync(parakeetServerPath()) ? null : 'parakeet-server is not in this build')
@@ -356,7 +364,10 @@ const parakeetOff = (): string | null => asrOff()
  */
 const wantsWhisper = (): boolean => {
   const s = loadSettings(join(userDataDir(), 'settings.json'))
-  return s.asrWhisperWanted === true || needsWhisper(spokenSetting(s), localeOf(s, systemLocale()))
+  if (s.asrWhisperWanted === true) return true
+  const langs = meetingLanguagesSetting(s)
+  if (langs.length) return enginesNeeded(langs).whisper
+  return needsWhisper(spokenSetting(s), localeOf(s, systemLocale()))
 }
 /** the speech program being timed keeps its pid here: one left running when Yogurt quit mid-timing is ended at the next start */
 const timingPid = () => join(userDataDir(), 'speech-timing.pid')
@@ -904,7 +915,7 @@ app.whenReady().then(() => {
       return true
     },
     slowStartMs: isFake() ? Number(process.env.YOGURT_FAKE_BOOT_MS ?? 0) : 0,
-    onSpoken: () => { spokenChanged(); if (wantsWhisper()) setup.wantWhisper(); if (cohereWanted()) setup.wantCohere() },
+    onSpoken: () => { spokenChanged(); if (wantsWhisper()) setup.wantWhisper(); if (cohereWanted()) setup.wantCohere(); if (senseVoiceWanted()) setup.wantSenseVoice() },
   })
   // Music and Spotify pause while a meeting records, and play again after
   const media = createMedia({ helper: runHelper })
@@ -972,6 +983,7 @@ app.whenReady().then(() => {
   // meetings are read with a better one from the recording after they end (#107)
   let rereads: ReturnType<typeof createRereads> | undefined
   let cohereRereads: ReturnType<typeof createRereads> | undefined
+  let senseVoiceRereads: ReturnType<typeof createRereads> | undefined
   const asrNow = (language?: string | null) => { const i = setup.installed(); return i && asrFor(i, language === undefined ? spokenSetting(loadSettings(settingsFile)) : language === 'en' ? 'en' : 'multi') }
   let linesSaved: ((id: string) => void) | undefined
   // Abort notes before any recording path can warm speech (including capture restarts and Resume).
@@ -989,6 +1001,14 @@ app.whenReady().then(() => {
     cohere: () => (asrOff() ? undefined : setup.installed()?.cohere),
     // a meeting in one of them before Cohere is in: it is fetched, and the meeting read again from its recording once it is
     wantCohere: (id) => { if (asrOff()) return; setup.wantCohere(); if (id) cohereRereads?.note(id) },
+    // SenseVoice-Small for Chinese first, once downloaded (and not switched off)
+    sensevoice: () => (asrOff() ? undefined : setup.installed()?.sensevoice),
+    // a meeting in Chinese before SenseVoice is in: it is fetched, and the meeting read again from its recording once it is
+    wantSenseVoice: (id) => { if (asrOff()) return; setup.wantSenseVoice(); if (id) senseVoiceRereads?.note(id) },
+    // the small whisper that hears each chunk's language when more than one main language is picked
+    lidModel: () => setup.installed()?.lid,
+    // the main languages picked in Settings (checkboxes, else the single spoken choice)
+    languages: languagesNow,
     // a language Parakeet doesn't cover: remembered, and the bigger whisper is fetched where there is only the small one
     uncovered: (language) => {
       if (!loadSettings(settingsFile).asrWhisperWanted) { console.info('ASR', `a meeting is in ${language}, which Parakeet does not cover: the bigger whisper is kept for it`); updateSettings(settingsFile, { asrWhisperWanted: true }) }
@@ -1302,9 +1322,15 @@ app.whenReady().then(() => {
     ready: () => !!setup.installed()?.cohere,
   })
   setup.onCohere(() => void cohereRereads?.run())
-  onMeetingStopSaved((m) => { void recordingFinished(m.id).then(() => transcriptFinished(m.id)).then(() => { savedTranscriptions.resume(); return Promise.all([rereads?.run(), cohereRereads?.run()]) }).catch((e) => console.error('reading a meeting again failed', e)) })
+  // meetings read without SenseVoice while it downloaded: the same, once it is in
+  senseVoiceRereads = createRereads({
+    ...rereadDeps, load: () => loadSettings(settingsFile).asrRereadSenseVoice ?? [], save: (ids) => { updateSettings(settingsFile, { asrRereadSenseVoice: ids }) },
+    ready: () => !!setup.installed()?.sensevoice,
+  })
+  setup.onSenseVoice(() => void senseVoiceRereads?.run())
+  onMeetingStopSaved((m) => { void recordingFinished(m.id).then(() => transcriptFinished(m.id)).then(() => { savedTranscriptions.resume(); return Promise.all([rereads?.run(), cohereRereads?.run(), senseVoiceRereads?.run()]) }).catch((e) => console.error('reading a meeting again failed', e)) })
   let rereadAtStart = false
-  setup.onState((s) => { if (s.phase === 'ready' && !rereadAtStart) { rereadAtStart = true; void rereads?.run(); void cohereRereads?.run() } })
+  setup.onState((s) => { if (s.phase === 'ready' && !rereadAtStart) { rereadAtStart = true; void rereads?.run(); void cohereRereads?.run(); void senseVoiceRereads?.run() } })
   setup.onState(() => {uploads.resume();savedTranscriptions.resume()})
   onMeetingStart(m => {store.clearTranscriptionState(m.id);savedTranscriptions.pause()})
   onMeetingStopSaved(() => {uploads.resume();savedTranscriptions.resume()})

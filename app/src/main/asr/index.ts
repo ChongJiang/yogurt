@@ -9,7 +9,7 @@ import { createPipeline, type Pipeline } from './pipeline'
 import { createCleanMic, type CleanMic } from './cleanMic'
 import { loadAec3 } from './aec3'
 import { echoConfidence } from './echo'
-import { appleSpeechAvailable, installSpeechLocale, readSpeechLocales, speechDisagrees, speechFits, wantedSpeechLocale, type SpeechHost, type SpeechLocales } from './appleSpeech'
+import { appleSpeechAvailable, installSpeechLocale, languageCode, pickSpeechLocale, readSpeechLocales, speechDisagrees, speechFits, wantedSpeechLocale, type SpeechHost, type SpeechLocales } from './appleSpeech'
 import { whisperLanguage, type Spoken } from '../../shared/spoken'
 import { basename, dirname, join } from 'node:path'
 import { createWhisperServer, parakeetServerPath, recoverer, vadModelPath, whisperServerPath, type WhisperServer } from './server'
@@ -17,8 +17,8 @@ import { clipStart, hearsClip } from './speedCheck'
 import { MissingDictationModel } from '../../shared/dictation'
 import { createParakeetReader, createTranscriber, type Line, type Target, type Transcribe } from './transcribe'
 import { parakeetCovers } from './parakeet'
-import { cohereFirst, engineFor } from './routes'
-import { forkCohere } from './cohere'
+import { cohereFirst, engineFor, senseVoiceFirst } from './routes'
+import { forkCohere, forkSenseVoice } from './cohere'
 import { meetingWords, respell, whisperPrompt } from '../vocab'
 import { applyDictionary, type DictionaryEntry } from '../../shared/dictionary'
 import type { TranscriptPartial } from '../../shared/types'
@@ -80,6 +80,8 @@ let speechLocales: SpeechLocales = { available: false, supported: [], installed:
 let speechDeps: { ui: () => string; last: () => string | null; install: (locale: string) => Promise<boolean> } | undefined
 /** the spoken language picked (English only, another language or Multi-language), read each time it matters */
 let spokenNow: () => Spoken = () => 'en'
+/** the languages meetings are expected in (main languages checkboxes), read each time it matters; default: the single spoken choice */
+let languagesNow: () => string[] = () => { const sp = spokenNow(); return sp === 'multi' ? [] : [sp] }
 const installing = new Set<string>()
 /**
  * The locale Apple's speech listens in for a new meeting, or null for whisper only. A wanted locale whose model is not on the
@@ -95,7 +97,15 @@ export function speechLocaleFor(meetingId?: string): string | null {
 }
 function decide(): string | null {
   if (!speechDeps || !speechLocales.available) return null
-  const wanted = wantedSpeechLocale({ spoken: spokenNow(), supported: speechLocales.supported, last: speechDeps.last(), ui: speechDeps.ui() })
+  const languages = languagesNow()
+  let wanted: string | null
+  if (languages.length <= 1) wanted = wantedSpeechLocale({ spoken: languages.length === 1 ? languages[0] as Spoken : 'multi', supported: speechLocales.supported, last: speechDeps.last(), ui: speechDeps.ui() })
+  else {
+    const last = languageCode(speechDeps.last() ?? '')
+    const ui = speechDeps.ui().split(/[-_]/)[0]
+    const code = [last, ui, ...languages].find((c) => !!c && languages.includes(c)) ?? languages[0]
+    wanted = pickSpeechLocale({ supported: speechLocales.supported, detected: code, last: null, ui: speechDeps.ui() })
+  }
   if (!wanted) return null
   if (speechLocales.installed.includes(wanted)) return wanted
   if (!installing.has(wanted)) {
@@ -110,8 +120,10 @@ function decide(): string | null {
  * switched to a language other than the one its Apple speech listens in gets whisper's quick readings back instead.
  */
 export function spokenChanged() {
+  const languages = languagesNow()
   const spoken = spokenNow()
-  for (const s of sessions.values()) if (s.speech && !speechFits(spoken, s.speech)) speechOff(s, `${spoken} was picked`)
+  const fits = (locale: string) => languages.length === 0 ? true : languages.some((code) => speechFits(code as Spoken, locale))
+  for (const s of sessions.values()) if (s.speech && !fits(s.speech)) speechOff(s, languages.length ? `${languages.join(', ')} was picked` : `${spoken} was picked`)
 }
 /** segments and hideSegments: the echo sweep after the meeting (tests may leave them out) */
 type SessionStore = Pick<Store, 'updateMeeting'> & Partial<Pick<Store, 'segments' | 'hideSegments' | 'meeting' | 'deleteSegments'>>
@@ -120,7 +132,7 @@ type SessionStore = Pick<Store, 'updateMeeting'> & Partial<Pick<Store, 'segments
  * The speech servers while meetings need them: whisper (the model for this computer), and with Parakeet in use
  * parakeet-server and, where the main whisper is a bigger model, a small whisper that hears which language a track is in.
  */
-type Slot = 'whisper' | 'parakeet' | 'lid' | 'cohere'
+type Slot = 'whisper' | 'parakeet' | 'lid' | 'cohere' | 'sensevoice'
 /**
  * parakeet-server never answered in a meeting (it won't start here): the next meetings start on whisper instead of
  * finding that out again. Only until Yogurt is started again, when it gets another try.
@@ -128,8 +140,10 @@ type Slot = 'whisper' | 'parakeet' | 'lid' | 'cohere'
 let parakeetTrouble: string | null = null
 /** cohere-server never answered in a meeting: the same, for Cohere */
 let cohereTrouble: string | null = null
+/** sensevoice-server never answered in a meeting: the same, for SenseVoice */
+let senseVoiceTrouble: string | null = null
 /** for tests */
-export const forgetParakeetTrouble = (): void => { parakeetTrouble = null; cohereTrouble = null }
+export const forgetParakeetTrouble = (): void => { parakeetTrouble = null; cohereTrouble = null; senseVoiceTrouble = null }
 const servers = new Map<Slot, { srv: WhisperServer; key: string }>()
 const sessions = new Map<string, Session>()
 let deferredInput: { id: string; live: NonNullable<Session['live']> } | undefined
@@ -253,6 +267,8 @@ function serverFor(model: string, pidFile: string | undefined, make?: (model: st
     : slot === 'parakeet' ? createWhisperServer({ binary: parakeetServerPath(), engine: 'parakeet', model, pidFile, cpuOnly: process.platform !== 'darwin' })
     // Cohere: the same (Metal on a Mac, the processor elsewhere), in a utility process that goes with Yogurt
     : slot === 'cohere' ? createWhisperServer({ binary: 'cohere-server', engine: 'cohere', model, fork: forkCohere(join(__dirname, 'cohere.js')), cpuOnly: process.platform !== 'darwin' })
+    // SenseVoice: sherpa-onnx-node on the processor, in a utility process that goes with Yogurt
+    : slot === 'sensevoice' ? createWhisperServer({ binary: 'sensevoice-server', engine: 'sensevoice', model, fork: forkSenseVoice(join(__dirname, 'sensevoice.js')) })
     : createWhisperServer({ binary: whisperServerPath(), model, pidFile, vadModel: vadModelPath(), gpuFallback: process.platform !== 'darwin' && !o.keepCpu, cpuOnly: o.cpuOnly || o.keepCpu, onGpuOff: () => gpuOffListener?.(), checkGpu: async (url) => { const clip = clipStart(); return !clip || hearsClip(url, clip) } })
   servers.set(slot, { srv, key })
   return srv
@@ -309,6 +325,12 @@ export function hookTranscription(p: {
   parakeetOff?: () => string | null
   /** Cohere Transcribe's model, once setup has it downloaded: it reads the languages it is best at (asr/routes.ts) */
   cohere?: () => string | undefined
+  /** SenseVoice-Small's model (tokens.txt beside it), once setup has it downloaded: it reads Chinese first */
+  sensevoice?: () => string | undefined
+  /** SenseVoice is wanted: a track is in Chinese and it is not downloaded yet (fetched in the background) */
+  wantSenseVoice?: (meetingId: string | undefined) => void
+  /** the small whisper that hears each chunk's language when more than one main language is picked; none: Parakeet's lid or the main whisper */
+  lidModel?: () => string | undefined
   /**
    * a meeting is in a language Cohere reads first, and Cohere is not downloaded yet: it is fetched, and the meeting
    * (none: a saved recording) is read again from its recording once it is in
@@ -330,8 +352,10 @@ export function hookTranscription(p: {
   nameOf?: (meetingId: string, startMs: number, endMs: number) => string | null
   /** Apple's on-device speech for the live words (macOS 26, Apple Silicon): where to ask what it can do, and the locale choices */
   speech?: { host: SpeechHost; binary: string; ui: () => string; last: () => string | null; locales?: () => Promise<SpeechLocales>; install?: (locale: string) => Promise<boolean> }
-  /** the spoken language picked in Settings or the note (English only when left out) */
+  /** the spoken language picked in Settings or the note (English only when left out); dictation and the old single picker */
   spoken?: () => Spoken
+  /** the main languages of meetings (Settings → Language checkboxes); missing: the single spoken choice */
+  languages?: () => string[]
   /** a live transcript came out incomplete (whisper-server died, #127): its saved recording waits to be transcribed */
   queued?: (meetingId: string) => void
   /** Windows and Linux, from the speed check: whisper on the processor alone (faster there than the built-in graphics) */
@@ -346,6 +370,7 @@ export function hookTranscription(p: {
   void loadAec3()
   queuedListener = p.queued
   spokenNow = p.spoken ?? (() => 'en')
+  languagesNow = p.languages ?? (() => { const sp = spokenNow(); return sp === 'multi' ? [] : [sp] })
   dictationDeps = p
   if (p.speech && appleSpeechAvailable(p.speech.host)) {
     const sp = p.speech
@@ -354,7 +379,12 @@ export function hookTranscription(p: {
   } else { speechDeps = undefined; speechLocales = { available: false, supported: [], installed: [] } }
   /** later: the saved recording of a meeting that was waiting for the speech model (transcribeRecorded) */
   const open = (id: string, later = false, options?: RecordedOptions): Session => {
-    const language = () => options?.language === null ? undefined : options?.language ?? whisperLanguage(spokenNow())
+    const language = () => {
+      if (options?.language === null) return undefined
+      if (options?.language) return options.language
+      const langs = languagesNow()
+      return langs.length === 1 ? langs[0] : undefined
+    }
     const have = sessions.get(id)
     if (have) return have
     const abort = new AbortController()
@@ -396,18 +426,25 @@ export function hookTranscription(p: {
         const told = language()
         const pidBeside = (name: string) => (p.pidFile ? join(dirname(p.pidFile), name) : undefined)
         const pkSrv = pk && serverFor(pk.model, pidBeside('parakeet-server.pid'), p.server, { slot: 'parakeet' })
-        // the small whisper, where the main one is a bigger model: on the processor on Windows and Linux (it is tiny, and the graphics card stays the main whisper's)
-        const lidSrv = pk && pk.lid !== model ? serverFor(pk.lid, pidBeside('whisper-server-lid.pid'), p.server, { slot: 'lid', keepCpu: process.platform !== 'darwin' }) : undefined
+        // the small whisper, where the main one is a bigger model, and for a language set (a chunk's language is heard first):
+        // on the processor on Windows and Linux (it is tiny, and the graphics card stays the main whisper's)
+        const lidPath = pk ? pk.lid : (languagesNow().length > 1 ? p.lidModel?.() : undefined)
+        const lidSrv = lidPath && lidPath !== model ? serverFor(lidPath, pidBeside('whisper-server-lid.pid'), p.server, { slot: 'lid', keepCpu: process.platform !== 'darwin' }) : undefined
         pkSrv?.resetBudget(); lidSrv?.resetBudget()
         // which engine and why, for reports: the kill switch, Parakeet not there yet, or who reads what
         console.info('ASR', `${later ? 'a saved recording' : 'meeting start'}: ${!pk ? `whisper (${basename(model)}) reads every language: ${p.parakeetOff?.() ?? (parakeetTrouble && `parakeet-server failed earlier (${parakeetTrouble}); it is tried again when Yogurt is next started`) ?? 'Parakeet is not in use on this computer (not downloaded and checked yet, or too slow here)'}`
           : told ? (parakeetCovers(told) ? `Parakeet (${basename(pk.model)}) reads both tracks, the language is given as ${told}; whisper (${basename(model)}) stands by` : `whisper (${basename(model)}) reads both tracks: Parakeet does not know ${told}`)
           : `Multi-language: whisper (${basename(pk.lid)}) hears each track's language first, then Parakeet (${basename(pk.model)}) reads the languages it covers and whisper (${basename(model)}) the rest`}`)
         // the models take a few seconds to load: start now, so the first chunk does not wait for them (not for a meeting read after it ends)
-        if (!pk) { if (later || !p.afterMeeting?.()) url(srv).catch((e) => console.error('whisper-server did not start', e)) }
+        // (a language set starts only the small whisper that hears the language; a reader starts when a chunk needs it)
+        const setMode = !told && languagesNow().length > 1
+        if (!pk) {
+          if (setMode) { const first = lidSrv ?? srv; url(first).catch((e) => console.error('whisper-server did not start', e)) }
+          else if (later || !p.afterMeeting?.()) url(srv).catch((e) => console.error('whisper-server did not start', e))
+        }
         else {
-          if (!told || parakeetCovers(told)) url(pkSrv!).catch((e) => console.error('parakeet-server did not start', e))
-          // the whisper that hears languages (Multi-language only); the bigger one starts when a track needs it
+          if (told ? parakeetCovers(told) : !setMode) url(pkSrv!).catch((e) => console.error('parakeet-server did not start', e))
+          // the whisper that hears languages (Multi-language and a language set); the bigger one starts when a track needs it
           if (!told) url(lidSrv ?? srv).catch((e) => console.error('whisper-server did not start', e))
         }
         const pauseLive = (why: string) => {
@@ -462,6 +499,14 @@ export function hookTranscription(p: {
         }
         // parakeet-server that can't be brought back pauses nothing: the transcriber hands its chunks, then its track, to whisper
         const pkTarget = pkSrv && { ...beside(pkSrv, 'parakeet-server', parakeetSlow), recover: (reason: 'gone' | 'timeout', used?: string) => recoverer(pkSrv, { slow: () => { if (!later && pkSrv.tooSlow) parakeetSlow('parakeet-server on the processor is slower than the audio') } })(reason, used) }
+        // who reads a track (Parakeet, Cohere, SenseVoice, whisper): logged, and what that means for a meeting
+        const readerChanged = (track: Track, engine: string, why: string) => {
+          console.info('ASR', `${track}: ${engine} reads this track: ${why}`)
+          // the small whisper is all there is yet: this meeting is read again once the bigger one is in
+          if (engine === 'whisper' && !later && pk && pk.lid === model) { try { p.weakWhisper?.(id) } catch (e) { console.error('noting a meeting to read again failed', e) } }
+          // whisper can't keep up live on this computer (the speed check): the track's meeting is read from its recording
+          if (engine === 'whisper' && !later && p.afterMeeting?.()) pauseLive(`whisper reads the ${track} track (${why}) and can't keep up live on this computer`)
+        }
         const parakeet = pkTarget && {
           ...pkTarget, ...(lidSrv ? { lid: beside(lidSrv, 'whisper-server', parakeetSlow) } : {}), handedOff: () => handedOff,
           onFailed: (f: { track: Track; error: unknown; never: boolean }) => {
@@ -469,13 +514,7 @@ export function hookTranscription(p: {
             if (f.never && !parakeetTrouble) { parakeetTrouble = why; console.warn('ASR', `parakeet-server never answered in this meeting (${why}): the next meetings start on whisper, and it is tried again when Yogurt is next started`) }
             try { p.wantWhisper?.() } catch (e) { console.error('asking for the bigger whisper failed', e) }
           },
-          onEngine: (track: Track, engine: string, why: string) => {
-            console.info('ASR', `${track}: ${engine} reads this track: ${why}`)
-            // the small whisper is all there is yet: this meeting is read again once the bigger one is in
-            if (engine === 'whisper' && !later && pk!.lid === model) { try { p.weakWhisper?.(id) } catch (e) { console.error('noting a meeting to read again failed', e) } }
-            // whisper can't keep up live on this computer (the speed check): the track's meeting is read from its recording
-            if (engine === 'whisper' && !later && p.afterMeeting?.()) pauseLive(`whisper reads the ${track} track (${why}) and can't keep up live on this computer`)
-          },
+          onEngine: readerChanged,
           onUncovered: (language: string) => { try { p.uncovered?.(language) } catch (e) { console.error('noting a language Parakeet does not cover failed', e) } },
         }
         // Cohere for the languages it reads first, once downloaded (asr/routes.ts): started now when the language picked is one
@@ -494,7 +533,24 @@ export function hookTranscription(p: {
           },
         }
         const wantCohere = () => { try { p.wantCohere?.(later ? undefined : id) } catch (e) { console.error('asking for Cohere failed', e) } }
-        transcribe = createTranscriber({ ...(parakeet ? { parakeet } : {}), ...(cohere ? { cohere } : {}), wantCohere, url: () => url(srv), recover: (reason, used) => recoverer(srv, { slow: tooSlow, gaveUp })(reason, used),
+        // SenseVoice-Small for Chinese first, once downloaded (asr/routes.ts): started now when the language picked is Chinese
+        const svModel = senseVoiceTrouble ? undefined : p.sensevoice?.()
+        const svSrv = svModel ? serverFor(svModel, undefined, p.server, { slot: 'sensevoice' }) : undefined
+        svSrv?.resetBudget()
+        if (svSrv) {
+          console.info('ASR', `SenseVoice (${basename(svModel!)}) reads Chinese first`)
+          if (told && senseVoiceFirst(told)) url(svSrv).catch((e) => console.error('sensevoice-server did not start', e))
+        }
+        const sensevoice = svSrv && {
+          ...beside(svSrv, 'sensevoice-server'),
+          onFailed: (f: { error: unknown; never: boolean }) => {
+            const why = f.error instanceof Error ? f.error.message : String(f.error)
+            if (f.never && !senseVoiceTrouble) { senseVoiceTrouble = why; console.warn('ASR', `sensevoice-server never answered in this meeting (${why}): the next meetings start without it, and it is tried again when Yogurt is next started`) }
+          },
+        }
+        const wantSenseVoice = () => { try { p.wantSenseVoice?.(later ? undefined : id) } catch (e) { console.error('asking for SenseVoice failed', e) } }
+        const lidTarget = lidSrv && beside(lidSrv, 'whisper-server-lid')
+        transcribe = createTranscriber({ ...(parakeet ? { parakeet } : {}), ...(cohere ? { cohere } : {}), ...(sensevoice ? { sensevoice } : {}), ...(lidTarget ? { lid: lidTarget } : {}), languages: languagesNow, wantCohere, wantSenseVoice, onEngine: readerChanged, url: () => url(srv), recover: (reason, used) => recoverer(srv, { slow: tooSlow, gaveUp })(reason, used),
           // a saved recording has no hurry: on the processor a request may take 10 times its audio
           timeoutMs: (n) => (later && srv.cpuOnly ? Math.max(srv.timeoutMs(n), Math.round((n / 16) * 10)) : srv.timeoutMs(n)),
           onTimed: (n, ms, used) => { srv.timed(n, ms, used); tooSlow() },

@@ -198,7 +198,7 @@ https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
 
 <br>
 
-> 首次需要 Cohere Transcribe 2 Nano（Apache-2.0）时，Yogurt 会在后台下载模型，并通过 transcribe.cpp 运行。Parakeet TDT 0.6B v3（NVIDIA，CC BY 4.0）和 Whisper 都通过 whisper.cpp 运行。Whisper 使用 large-v3-turbo 还是更小的模型，取决于电脑配置。在支持的 Mac 上，Apple SpeechAnalyzer 提供实时转写，最终保存的转写稿由 Cohere、Parakeet 或 Whisper 生成。会议结束后，Yogurt 通过 sherpa-onnx 和 ONNX Runtime 运行 TitaNet Large（NVIDIA，CC BY 4.0），根据声音区分通话另一端的不同发言人。生成摘要和回答问题时，Yogurt 会根据硬件配置，从 Gemma 4、gpt-oss 或 Qwen3 系列中选择一个开放权重模型，通过 llama.cpp 在本地运行。应用基于 Electron，无需账号。
+> 首次需要 Cohere Transcribe 2 Nano（Apache-2.0）时，Yogurt 会在后台下载模型，并通过 transcribe.cpp 运行。Parakeet TDT 0.6B v3（NVIDIA，CC BY 4.0）和 Whisper 都通过 whisper.cpp 运行。Whisper 使用 large-v3-turbo 还是更小的模型，取决于电脑配置。在支持的 Mac 上，Apple SpeechAnalyzer 提供实时转写，最终保存的转写稿由 Cohere、Parakeet 或 Whisper 生成。会议结束后，Yogurt 通过 sherpa-onnx 和 ONNX Runtime 运行 3D-Speaker CAM++ (zh/en) (Apache-2.0)，根据声音区分通话另一端的不同发言人。生成摘要和回答问题时，Yogurt 会根据硬件配置，从 Gemma 4、gpt-oss 或 Qwen3 系列中选择一个开放权重模型，通过 llama.cpp 在本地运行。应用基于 Electron，无需账号。
 
 </details>
 

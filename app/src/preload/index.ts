@@ -446,6 +446,7 @@ const api: YogurtApi = {
     setSummaryLanguage: (id) => ipcRenderer.invoke('settings:summary-language', id),
     onLanguage: (cb) => { const f = (_e: unknown, locale: string) => cb(locale); ipcRenderer.on('settings:language', f); return () => { ipcRenderer.off('settings:language', f) } },
     setSpoken: (v) => ipcRenderer.invoke('settings:spoken', v),
+    setLanguages: (v) => ipcRenderer.invoke('settings:languages', v),
   },
   search: {
     query: (q, folder, people) => ipcRenderer.invoke('search:query', q, folder, people),

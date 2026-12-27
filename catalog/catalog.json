@@ -274,12 +274,28 @@
     "dims": 512
   },
   "voices": {
-    "id": "titanet-large-en",
-    "name": "TitaNet Large",
-    "license": "CC-BY-4.0",
-    "attribution": "TitaNet Large by NVIDIA (https://huggingface.co/nvidia/speakerverification_en_titanet_large), licensed under CC BY 4.0. Yogurt downloads converted weights: the ONNX file nemo_en_titanet_large.onnx from the sherpa-onnx project (https://github.com/k2-fsa/sherpa-onnx), converted from NVIDIA's original.",
-    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_large.onnx",
-    "sha256": "d51abcf31717ef28162f26acb9d44dd4127c3d44c9b8624f699f3425daca8e77",
-    "bytes": 101405493
+    "id": "campplus-zh-en",
+    "name": "3D-Speaker CAM++ (zh/en)",
+    "license": "Apache-2.0",
+    "attribution": "3D-Speaker CAM++ (Chinese and English speaker verification) by the 3D-Speaker team at Alibaba (https://github.com/modelscope/3D-Speaker), licensed under Apache-2.0. Yogurt downloads the ONNX file 3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx from the sherpa-onnx project's speaker models (https://github.com/k2-fsa/sherpa-onnx).",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+    "sha256": "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b",
+    "bytes": 28281165
+  },
+  "sensevoice": {
+    "id": "sensevoice-small-zh-int8",
+    "name": "SenseVoice-Small",
+    "license": "FunASR-Model-License-1.1",
+    "attribution": "SenseVoice-Small (Chinese, English, Japanese, Korean and Cantonese speech recognition with punctuation and inverse text normalization) by Alibaba's FunAudioLLM project (https://github.com/FunAudioLLM/SenseVoice), used under the FunASR Model Open Source License Agreement v1.1 (https://github.com/modelscope/FunASR/blob/main/MODEL_LICENSE). Yogurt downloads the int8 ONNX export with useITN on from the sherpa-onnx project (csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17).",
+    "model": {
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/model.int8.onnx",
+      "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51",
+      "bytes": 239233841
+    },
+    "tokens": {
+      "url": "https://huggingface.co/csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17/resolve/2365baeacb507f821a0c8120fcee3d484dba7a07/tokens.txt",
+      "sha256": "f449eb28dc567533d7fa59be34e2abca8784f771850c78a47fb731a31429a1dc",
+      "bytes": 315894
+    }
   }
 }

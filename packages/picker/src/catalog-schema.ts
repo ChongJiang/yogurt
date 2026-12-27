@@ -47,7 +47,7 @@ const Embedding = z.object({
   url: z.string().url(), sha256: Sha, bytes: z.number().int().positive(), dims: z.number().int().positive(),
 })
 
-/** the model that tells speakers apart by voice after a meeting (TitaNet); attribution: the credit its licence asks for */
+/** the model that tells speakers apart by voice after a meeting (3D-Speaker CAM++); attribution: the credit its licence asks for */
 const Voices = z.object({
   id: Id, name: z.string().min(1), license: z.string().min(1), attribution: z.string().min(1),
   url: z.string().url(), sha256: Sha, bytes: z.number().int().positive(),
@@ -59,6 +59,12 @@ const Binary = z.object({
   url: z.string().url().optional(), sha256: Sha.optional(), bytes: z.number().int().positive().optional(),
   pending: z.boolean().optional(), bundled: z.boolean().optional(), note: z.string().optional(),
 }).refine((b) => b.pending || b.bundled || (b.url && b.sha256 && b.bytes), { message: 'needs url, sha256 and bytes unless pending or bundled' })
+
+const SenseVoice = z.object({
+  id: Id, name: z.string().min(1), license: z.string().min(1), attribution: z.string().min(1),
+  model: z.object({ url: z.string().url(), sha256: Sha, bytes: z.number().int().positive() }),
+  tokens: z.object({ url: z.string().url(), sha256: Sha, bytes: z.number().int().positive() }),
+})
 
 export const CatalogSchema = z.object({
   version: z.literal(1),
@@ -72,6 +78,8 @@ export const CatalogSchema = z.object({
   voices: Voices.optional(),
   // Cohere Transcribe 2 Nano: one file with its credit, like the voice model
   cohere: Voices.optional(),
+  // SenseVoice-Small for Chinese: model and tokens (punctuation built in)
+  sensevoice: SenseVoice.optional(),
 })
 
 export function validateCatalog(raw: unknown, allowedLicenses: string[]): { ok: true; catalog: Catalog } | { ok: false; errors: string[] } {
@@ -89,7 +97,7 @@ export function validateCatalog(raw: unknown, allowedLicenses: string[]): { ok: 
   if (pk && !allowedLicenses.includes(pk.license)) errors.push(`${pk.id}: license ${pk.license} not allowed`)
   if (pk && !parsed.data.asr.some((a) => a.id === pk.languageId)) errors.push(`${pk.id}: languageId ${pk.languageId} is not a speech model in the catalog`)
   if (!allowedLicenses.includes(parsed.data.embedding.license)) errors.push(`${parsed.data.embedding.id}: license ${parsed.data.embedding.license} not allowed`)
-  for (const m of [parsed.data.voices, parsed.data.cohere]) if (m && !allowedLicenses.includes(m.license)) errors.push(`${m.id}: license ${m.license} not allowed`)
+  for (const m of [parsed.data.voices, parsed.data.cohere, parsed.data.sensevoice]) if (m && !allowedLicenses.includes(m.license)) errors.push(`${m.id}: license ${m.license} not allowed`)
   if (!parsed.data.models.some((m) => m.starter)) errors.push('catalog needs at least one starter model')
   return errors.length ? { ok: false, errors } : { ok: true, catalog: parsed.data as Catalog }
 }

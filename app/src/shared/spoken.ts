@@ -18,6 +18,7 @@ export type Spoken = 'multi' | (typeof WHISPER_CODES)[number]
 export const WHISPER_LANGUAGES = WHISPER_CODES.length
 
 export const isSpoken = (v: unknown): v is Spoken => v === 'multi' || (WHISPER_CODES as readonly unknown[]).includes(v)
+export const isLanguageCode = (v: unknown): v is string => (WHISPER_CODES as readonly unknown[]).includes(v)
 export const spokenOf = (v: unknown): Spoken => (isSpoken(v) ? v : 'en')
 /** what whisper is told for each chunk: the language picked, or nothing (it detects, then keeps each track's language) */
 export const whisperLanguage = (s: Spoken): string | undefined => (s === 'multi' ? undefined : s)
@@ -39,4 +40,17 @@ export function pickableLanguages(ui: string): Array<{ code: Spoken; name: strin
   const first = own === 'nb' ? 'no' : own === 'fil' ? 'tl' : own
   return WHISPER_CODES.filter((c) => c !== 'en').map((code) => ({ code, name: spokenLanguageName(code, ui) }))
     .sort((a, b) => Number(b.code === first) - Number(a.code === first) || a.name.localeCompare(b.name, ui))
+}
+
+/** the languages in a saved list: whisper's codes only, no repeats, in the order picked */
+export const spokenLanguagesOf = (v: unknown): string[] => (Array.isArray(v) ? [...new Set(v.filter(isLanguageCode))] : [])
+
+/**
+ * The languages meetings are expected in. A saved list (even empty: the person unchecked all = Auto) is used as it
+ * is; without one the old single choice says: 'multi' = Auto (any language), a code = that one, missing = English.
+ */
+export const languageSet = (s: { spokenLanguages?: unknown; spoken?: unknown }): string[] => {
+  if (Array.isArray(s.spokenLanguages)) return spokenLanguagesOf(s.spokenLanguages)
+  const spoken = spokenOf(s.spoken)
+  return spoken === 'multi' ? [] : [spoken]
 }
