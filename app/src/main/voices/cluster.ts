@@ -139,6 +139,27 @@ function prepare(embeddings: Vec[], anchors?: number[]): { done: Result } | { af
   const size = new Map<number, number>()
   for (const l of labels) size.set(l, (size.get(l) ?? 0) + 1)
   const rank = new Map([...size].sort((a, b) => b[1] - a[1]).map(([g], i) => [g, i]))
-  return { count: rank.size, labels: labels.map(l => rank.get(l)!) }
+  const result = { count: rank.size, labels: labels.map(l => rank.get(l)!) }
+  return result.count > 1 ? result : twoVoices(raw, dim) ?? result
   } }
+}
+
+/**
+ * The spectral grouping finds no more than one voice, yet some windows may be a second person who talks much less
+ * than the main one (a host's questions beside a guest's long answers): the eigengap looks past a small group.
+ * A plain 2-way k-means on the raw embeddings is tried then; it is taken only when the two groups' average voices
+ * sound like two people (raw cosine below SAME_PERSON) and each has at least 4 windows, so one voice is kept one.
+ */
+function twoVoices(raw: number[][], dim: number): Result | null {
+  const n = raw.length
+  if (n < 8) return null
+  const labels = kmeans(raw, 2)
+  const counts = [0, 0]
+  for (const l of labels) counts[l]++
+  if (Math.min(...counts) < 4) return null
+  const centres = [0, 1].map(g => unit(mean(raw.filter((_, i) => labels[i] === g), dim)))
+  if (dot(centres[0], centres[1]) >= SAME_PERSON) return null
+  // the voice heard most is 0
+  const first = counts[0] >= counts[1] ? 0 : 1
+  return { count: 2, labels: labels.map(l => (l === first ? 0 : 1)) }
 }

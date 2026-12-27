@@ -6,7 +6,8 @@ const ABBREVIATION = /^(?:(?:\p{L}\.)+|(?:Dr|Prof|Mr|Mrs|Ms|Jr|Sr|St)\.),?$/iu
 export function speakerName(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const name = value.trim()
-  if (name.length > 60 || !/\p{L}/u.test(name) || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)) return null
+  // a name has a letter, or is a number (an attendee listed as "1"): captions and phrases without one are kept out
+  if (name.length > 60 || !/[\p{L}\p{N}]/u.test(name) || /[\p{Cc}\p{Zl}\p{Zp}]/u.test(name)) return null
   const words = name.normalize('NFKC').split(/\s+/)
   if (words.length > 6) return null
   for (const word of words) {

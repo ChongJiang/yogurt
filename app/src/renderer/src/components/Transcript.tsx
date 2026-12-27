@@ -9,7 +9,7 @@ import { useLoadingState } from '../useLoadingState'
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { AudioLines, ArrowDown, FileText } from './Icons'
-import type { Segment, TranscriptPartial } from '../../../shared/types'
+import type { Person, Segment, TranscriptPartial } from '../../../shared/types'
 import { t } from '../../../shared/i18n'
 import { useLanguage } from '../i18n'
 import { transcriptRowKey, transcriptSpeaker, bubbles, clock, echoRuns, lineAt, recentRuns, stableKeys, turns, withLive, type LiveSaid } from '../../../shared/transcript'
@@ -23,7 +23,9 @@ import { useScrollMemory } from '../useScrollMemory'
 import { followGlide, scrollBehavior } from '../motion'
 import { followTarget, inView } from '../../../shared/follow'
 import { afterFinal, joinWords } from '../../../shared/liveWords'
-import { isMine } from '../../../shared/micVoice'
+import { isMine, micVoice } from '../../../shared/micVoice'
+import { AUDIO_SPEAKER } from '../../../shared/audioUpload'
+import { Modal, ModalClose } from './Modal'
 
 type Line = Omit<Segment, 'id'> & { id?: number; previous?:boolean }
 const key = (l: { track: string; startMs: number }) => `${l.track}:${l.startMs}`
@@ -182,13 +184,49 @@ const Row = memo(function Row({ line: l, focused, name, playing, playable, focus
   )
 })
 
+function SpeakerRenameDialog({ id, from, current, attendees, onDone }: { id: string; from: string; current: string; attendees: Person[]; onDone: () => void }) {
+  const [name, setName] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  const choices = [...new Set(attendees.map(p => p.name.trim()).filter(n => !!n && n !== from && n !== current))]
+  const save = async () => {
+    const to = name.trim()
+    if (!to || busy || to === current || to === from) return
+    setBusy(true); setFailed(false)
+    try {
+      if (!await window.yogurt.transcript.renameSpeaker(id, from, to)) throw new Error('not renamed')
+      onDone()
+    } catch { setFailed(true); setBusy(false) }
+  }
+  return (
+    <Modal testId="speaker-rename" title={`${t('Rename')} ${current}`} onCancel={onDone} busy={busy}>
+      <form onSubmit={e => { e.preventDefault(); void save() }}>
+        {choices.length > 0 && <div data-testid="speaker-rename-attendees" className="flex flex-wrap gap-1.5 px-5 pb-3">
+          {choices.map(n => <button key={n} type="button" data-testid="speaker-rename-option" disabled={busy} className="workspace-button" onClick={() => setName(n)}>{n}</button>)}
+        </div>}
+        <div className="people-add-field mx-5 mb-4 flex h-9 items-center gap-2 rounded-md border border-line bg-card px-2.5">
+          <input data-dialog-focus data-testid="speaker-rename-input" value={name} onChange={e => setName(e.target.value)} maxLength={60}
+            placeholder={t('Name')} aria-label={t('Name')} className="h-full min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-muted" />
+        </div>
+        {failed && <p className="modal-error" role="alert">{t("Yogurt couldn't make that change. Try again.")}</p>}
+        <div className="modal-actions">
+          <button data-testid="speaker-rename-save" type="submit" disabled={busy || !name.trim() || name.trim() === current || name.trim() === from} className="modal-button primary">{t('Save')}</button>
+          <ModalClose data-dialog-cancel data-testid="speaker-rename-cancel" type="button" disabled={busy} className="workspace-button">{t('Cancel')}</ModalClose>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
 /**
  * The meeting's transcript: each turn carries who said it, following new lines
  * while it records; after the meeting a line plays from that moment, and the player sits at the bottom. The header searches it.
  */
-export function Transcript({ id, notice, processingLabel, replacing=false, recording, inline = false, active = true, onClose, focus, toolbar, scroll, floating }: {
+export function Transcript({ id, notice, processingLabel, replacing=false, recording, inline = false, active = true, onClose, focus, toolbar, scroll, floating, attendees = [] }: {
   id: string; notice?: TranscriptNotice; processingLabel?: string; replacing?:boolean; recording: boolean; inline?: boolean; active?: boolean; toolbar?: HTMLElement | null; onClose?: () => void
   scroll?: RefObject<HTMLElement | null>; floating?: HTMLElement | null
+  /** who was invited: the names a Speaker N can be given in the transcript */
+  attendees?: Person[]
   /** a line to show and mark (an answer's source): ms into the meeting; seq: each time it is asked for */
   focus?: { ms: number; match?: string; seq: number }
 }) {
@@ -203,6 +241,7 @@ export function Transcript({ id, notice, processingLabel, replacing=false, recor
   const timeline = useMemo(() => echoRuns(withLive(allLines, liveSaid)).filter(run => !run.echo), [allLines, liveSaid])
   const lines = useMemo(() => echoRuns(allLines).filter(run => !run.echo).flatMap(run => run.lines), [allLines])
   const [finding, setFinding] = useState(false)
+  const [renaming, setRenaming] = useState<{ from: string; current: string } | null>(null)
   // a long recording draws its latest lines; the earlier ones on request (recentRuns)
   const [showAll, setShowAll] = useState(() => expandedTranscripts.has(id))
   useEffect(() => { setFinding(false); setShowAll(expandedTranscripts.has(id)) }, [id])
@@ -484,12 +523,17 @@ export function Transcript({ id, notice, processingLabel, replacing=false, recor
             const first = turn[0], me = isMine(first)
             const color = me || !('speakerColor' in first) ? undefined : first.speakerColor
             // a name comes with the first final line; until then its place is kept, so nothing moves when it shows
-            const named = turn.some((x) => !('live' in x))
+            const final = turn.find((x): x is Line => !('live' in x))
+            const named = !!final
+            // a room's voices and a call's named people can be given one of the attendees' names; the person's own lines cannot
+            const renameFrom = !named || !final ? null : final.track === 'me' ? micVoice(final) : final.speaker && final.speaker !== AUDIO_SPEAKER ? final.speaker : null
+            const whoClass = `line-who font-medium ${me ? '' : 'text-muted'} ${named ? 'name-in' : 'invisible'}`
             return (
               <li key={transcriptRowKey(first.track, groups[i - 1]?.at(-1))} data-testid="transcript-turn" data-track={first.track} className={`transcript-turn flex flex-col gap-[5px] ${me ? 'items-end' : 'items-start'}`}>
                 {/* the other side's name heads their turn; the mic's side needs none, its bubbles sit at the end */}
                 <p className={me ? 'sr-only' : 'turn-head flex items-baseline gap-2 px-1 text-xs'}>
-                  <span data-testid="transcript-who" data-color={color} data-folder-color={color === undefined ? undefined : SPEAKER_COLORS[color]} className={`line-who font-medium ${me ? '' : 'text-muted'} ${named ? 'name-in' : 'invisible'}`}>{who(first)}</span>
+                  {renameFrom ? <button type="button" data-testid="transcript-who" data-color={color} data-folder-color={color === undefined ? undefined : SPEAKER_COLORS[color]} title={t('Rename')} aria-label={`${t('Rename')} ${who(first)}`} onClick={() => setRenaming({ from: renameFrom, current: who(first) })} className={`${whoClass} cursor-pointer border-0 bg-transparent p-0 hover:text-ink`}>{who(first)}</button>
+                    : <span data-testid="transcript-who" data-color={color} data-folder-color={color === undefined ? undefined : SPEAKER_COLORS[color]} className={whoClass}>{who(first)}</span>}
                   <time className="turn-time tabular-nums text-muted">{clock(first.startMs)}</time>
                 </p>
                 {bubbles(turn).map((b, i, groups) => (
@@ -513,6 +557,7 @@ export function Transcript({ id, notice, processingLabel, replacing=false, recor
         {floating ? createPortal(latest, floating) : latest}
       </div>
       {floating ? createPortal(playback, floating) : playback}
+      {renaming && <SpeakerRenameDialog key={`${renaming.from}:${renaming.current}`} id={id} from={renaming.from} current={renaming.current} attendees={attendees} onDone={() => setRenaming(null)} />}
     </Surface>
   )
 }

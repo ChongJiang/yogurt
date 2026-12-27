@@ -71,12 +71,32 @@ describe('store', () => {
     expect(s.segments(m.id).map((x) => x.speaker)).toEqual(['Dana Smith', null])
   })
 
+  it('renames every line of one speaker, keeps the colour order and merges two labels the same name', () => {
+    const s = fresh()
+    const m = s.createMeeting({ ...base, startedAt: 1 })
+    s.addSegments([
+      { meetingId: m.id, track: 'me', startMs: 0, endMs: 1000, text: 'one', speaker: 'Speaker 1' },
+      { meetingId: m.id, track: 'me', startMs: 1000, endMs: 2000, text: 'two', speaker: 'Speaker 2' },
+      { meetingId: m.id, track: 'me', startMs: 2000, endMs: 3000, text: 'three', speaker: 'Speaker 1' },
+    ])
+    s.speakerOrder(m.id, 'Speaker 1'); s.speakerOrder(m.id, 'Speaker 2')
+    expect(s.renameSpeaker(m.id, 'Speaker 1', '王老师')).toBe(true)
+    expect(s.segments(m.id).map(x => x.speaker)).toEqual(['王老师', 'Speaker 2', '王老师'])
+    expect(s.speakerOrder(m.id)).toEqual(['王老师', 'Speaker 2'])
+    // a name the meeting has no lines of, or a name that isn't a name: nothing changes
+    expect(s.renameSpeaker(m.id, 'Speaker 9', '李老师')).toBe(false)
+    expect(s.renameSpeaker(m.id, 'Speaker 2', 'Any questions?')).toBe(false)
+    expect(s.renameSpeaker(m.id, 'Speaker 2', '王老师')).toBe(true)
+    expect(s.segments(m.id).map(x => x.speaker)).toEqual(['王老师', '王老师', '王老师'])
+    expect(s.speakerOrder(m.id)).toEqual(['王老师'])
+  })
+
   it('saves plausible names and leaves speech unnamed on insert and late attribution', () => {
     const s = openStore(':memory:')
     stores.push(s)
     const meetingId = s.createMeeting({ ...base, startedAt: 1 }).id
     const line = { meetingId, track: 'them' as const, startMs: 0, endMs: 1, text: 'Keep these words' }
-    const valid = ['李明', 'Ana María de la Cruz', 'J. R. Smith Jr.', 'Smith, Dana', 'Mary-Jane O’Neil', 'alex.lee', 'A'.repeat(60), AUDIO_SPEAKER]
+    const valid = ['李明', 'Ana María de la Cruz', 'J. R. Smith Jr.', 'Smith, Dana', 'Mary-Jane O’Neil', 'alex.lee', 'A'.repeat(60), '1', '2', AUDIO_SPEAKER]
     const invalid = ['A'.repeat(61), 'we can go over this next week', 'All done.', 'Ready?', '可以。', 'Wait…', 'Try: again', 'Two\nlines']
     s.addSegments([...valid, ...invalid].map(speaker => ({ ...line, speaker })))
     const saved = () => s.db.prepare('SELECT speaker FROM segments ORDER BY id').all().map(row => row.speaker)

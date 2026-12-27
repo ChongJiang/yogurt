@@ -31,6 +31,27 @@ describe('clusterVoices', () => {
     const { emb } = voices([150])
     expect(clusterVoices(emb).count).toBe(1)
   })
+  it('finds a second voice heard much less than the main one, even one that sounds close (a host beside a guest)', () => {
+    // 145 windows of the main voice and 10 of another whose direction is cos 0.63 to it: spectral looks past the
+    // small group, the 2-way split finds it and keeps it because the two average voices are under SAME_PERSON
+    let s = 7
+    const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 2 ** 32 - 0.5 }
+    const dim = 64
+    const v = Array.from({ length: dim }, rnd), nv = Math.hypot(...v), vv = v.map(x => x / nv)
+    const w = Array.from({ length: dim }, rnd), dot = w.reduce((a, x, i) => a + x * vv[i], 0)
+    const ww = w.map((x, i) => x - dot * vv[i]), nw = Math.hypot(...ww)
+    const corr = 0.63
+    const hh = vv.map((x, i) => corr * x + Math.sqrt(1 - corr * corr) * ww[i] / nw)
+    const emb: number[][] = [], truth: number[] = []
+    for (let i = 0; i < 145; i++) { emb.push(vv.map(c => c + rnd() * 0.35)); truth.push(0) }
+    for (let i = 0; i < 10; i++) { emb.push(hh.map(c => c + rnd() * 0.35)); truth.push(1) }
+    const r = clusterVoices(emb)
+    expect(r.count).toBe(2)
+    expect(sameGroups(r.labels, truth)).toBe(true)
+    // the voice heard most is 0
+    expect(r.labels[truth.indexOf(0)]).toBe(0)
+    expect(r.labels[truth.indexOf(1)]).toBe(1)
+  })
   it('numbers the voices by how much they are heard, the most first', () => {
     const { emb, truth } = voices([30, 120, 60])
     const r = clusterVoices(emb)

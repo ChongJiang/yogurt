@@ -1052,6 +1052,15 @@ app.whenReady().then(() => {
   })
   // Replay through the live channel so a stale async reply cannot overtake newer words or finals.
   ipcMain.on('transcript:subscribe', (e) => { for (const part of transcriptPartials()) e.sender.send('transcript:partial', part) })
+  // a speaker's lines given a person's name (Speaker 1 -> 王老师): every line of that speaker in the meeting
+  ipcMain.handle('transcript:rename-speaker', (e, id: unknown, from: unknown, to: unknown) => {
+    if (e.sender !== win?.webContents || !isId(id) || typeof from !== 'string' || typeof to !== 'string') return false
+    if (!store.renameSpeaker(id, from, to)) return false
+    win?.webContents.send('transcript:speakers', id)
+    sendWidgetTranscript('transcript:speakers', id)
+    win?.webContents.send('meetings:changed')
+    return true
+  })
   // hidden echo lines back into the transcript (and search)
   ipcMain.handle('transcript:restore', (_e, id: unknown, ids: unknown) => {
     if (!isId(id)) return

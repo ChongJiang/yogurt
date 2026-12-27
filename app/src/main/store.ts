@@ -13,6 +13,7 @@ import type { MeetingCardsRequest, MeetingSearch, SearchResult } from '../shared
 import type { FolderSuggestionRecord } from '../shared/folderSuggestion'
 import { unusedPreparedNote } from '../shared/agendaNote'
 import { speakerOrder } from '../shared/speakerColors'
+import { AUDIO_SPEAKER } from '../shared/audioUpload'
 import type { RailRow } from '../shared/meetingRail'
 import { DatabaseSync } from 'node:sqlite'
 import { noteSlow } from './log'
@@ -807,6 +808,24 @@ export class Store {
       for (const id of ids) del.run(id)
       this.db.exec('COMMIT')
     } catch (e) { this.db.exec('ROLLBACK'); throw e }
+  }
+
+  /** Give a whole speaker (a room's Speaker 1, or another name) a person's name: every line of the meeting with it. */
+  renameSpeaker(meetingId: string, from: unknown, to: unknown): boolean {
+    if (typeof from !== 'string' || !from.trim()) return false
+    const name = segmentSpeaker(to)
+    if (!name || name === AUDIO_SPEAKER || name === from || !this.meeting(meetingId)) return false
+    const changed = this.db.prepare('UPDATE segments SET speaker = ? WHERE meeting_id = ? AND speaker = ?').run(name, meetingId, from).changes
+    if (!changed) return false
+    const row = this.db.prepare('SELECT speaker_order FROM meetings WHERE id = ?').get(meetingId) as Row | undefined
+    const previous = row ? JSON.parse(String(row.speaker_order)) as string[] : []
+    const renamed = previous.map(n => n === from ? name : n).filter((n, i, all) => all.indexOf(n) === i)
+    const next = renamed.includes(name) ? renamed : [...renamed, name]
+    if (next.length !== previous.length || next.some((n, i) => n !== previous[i])) {
+      try { this.db.prepare('UPDATE meetings SET speaker_order = ? WHERE id = ?').run(JSON.stringify(next), meetingId) }
+      catch (e) { console.warn('Could not save speaker colour order', e) }
+    }
+    return true
   }
 
   /** Who said each line, for the lines given (names from the call, settled after the meeting). */
