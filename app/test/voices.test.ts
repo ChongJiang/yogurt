@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { clusterVoices, clusterVoicesWith, kmeans, spectral } from '../src/main/voices/cluster'
-import { nameVoices, voiceOfLines, type NamedLine } from '../src/main/voices/assign'
-import { placeShort, shortWindow, voiceTurns, RATE, SHORT_WIN_S, type Engine } from '../src/main/voices/run'
+import { liveNames, nameVoices, voiceOfLines, type NamedLine } from '../src/main/voices/assign'
+import { placeShort, shortWindow, voiceTurns, voicesOfKnown, RATE, SHORT_WIN_S, type Engine } from '../src/main/voices/run'
+import { planWindows } from '../src/main/voices/run'
 import { foldSmall, VOICE_MIN_MS } from '../src/main/voices/floor'
 import type { VoiceTurn } from '../src/main/voices/run'
 
@@ -137,6 +138,58 @@ describe('nameVoices', () => {
   })
   it('leaves a lone voice with nothing named as Them', () => {
     expect(nameVoices([line(1, 0, 4000), line(2, 5000, 9000)], [turn(0, 10_000, 0)], 1)).toEqual([])
+  })
+})
+
+describe('liveNames: a room named while it records', () => {
+  it('gives every line of its voice a number, Speaker 1 for voice 0 (the voice heard most)', () => {
+    const turns = [turn(0, 10_000, 0), turn(10_000, 20_000, 1), turn(20_000, 30_000, 0)]
+    const lines = [line(1, 0, 4000, 'me'), line(2, 5000, 9000, 'me'), line(3, 11_000, 19_000, 'me'), line(4, 21_000, 29_000, null)]
+    expect(liveNames(lines, turns, 2)).toEqual([
+      { id: 1, speaker: 'Speaker 1' }, { id: 2, speaker: 'Speaker 1' }, { id: 3, speaker: 'Speaker 2' }, { id: 4, speaker: 'Speaker 1' },
+    ])
+  })
+  it('keeps the number a voice already had when the grouping renumbers the voices', () => {
+    // the lines were Speaker 1 at 0–9 s and Speaker 2 at 11–19 s; the new grouping puts the voice with 11–19 s first
+    const lines = [line(1, 0, 4000, 'Speaker 1'), line(2, 5000, 9000, 'Speaker 1'), line(3, 11_000, 19_000, 'Speaker 2'), line(4, 21_000, 29_000, 'Speaker 1')]
+    const swapped = [turn(0, 9000, 1), turn(11_000, 19_000, 0), turn(21_000, 29_000, 1)]
+    expect(liveNames(lines, swapped, 2)).toEqual([])
+  })
+  it('a new voice takes the next number', () => {
+    const lines = [line(1, 0, 4000, 'Speaker 1'), line(2, 5000, 9000, 'me'), line(3, 11_000, 19_000, 'Speaker 2')]
+    const turns = [turn(0, 4000, 0), turn(5000, 9000, 2), turn(11_000, 19_000, 1)]
+    expect(liveNames(lines, turns, 3)).toEqual([{ id: 2, speaker: 'Speaker 3' }])
+  })
+  it('changes the lines the new grouping puts with another voice', () => {
+    // live: odd lines Speaker 1, even lines Speaker 2. Now the grouping has 0–2 one voice and 3–5 the other
+    const lines = [1, 2, 3, 4, 5, 6].map((i) => line(i, (i - 1) * 5000, (i - 1) * 5000 + 4000, i % 2 ? 'Speaker 1' : 'Speaker 2'))
+    const turns = lines.map((l, i) => turn(l.startMs, l.endMs, i < 3 ? 0 : 1))
+    expect(liveNames(lines, turns, 2)).toEqual([{ id: 2, speaker: 'Speaker 1' }, { id: 5, speaker: 'Speaker 2' }])
+  })
+  it('never changes a name from elsewhere, and names nothing with one voice', () => {
+    const turns = [turn(0, 10_000, 0), turn(10_000, 20_000, 1)]
+    const lines = [line(1, 0, 4000, 'Ahmed'), line(2, 5000, 9000, 'me'), line(3, 11_000, 19_000, 'me')]
+    expect(liveNames(lines, turns, 2)).toEqual([{ id: 2, speaker: 'Speaker 1' }, { id: 3, speaker: 'Speaker 2' }])
+    expect(liveNames(lines, turns, 1)).toEqual([])
+  })
+})
+
+describe('voicesOfKnown: a grouping from windows embedded already', () => {
+  const spans = Array.from({ length: 6 }, (_, i) => ({ startMs: i * 5000, endMs: i * 5000 + 4000 }))
+  const wanted = planWindows(spans).wanted
+  it('tells the lines apart from their windows alone, and leaves out a line whose windows are not known', async () => {
+    const windows = wanted.filter((w) => w.span !== undefined).map((w) => [w.key, Float32Array.from(w.span % 2 ? [0, 0.02, 1] : [1, 0.02, 0])] as [string, Float32Array])
+    const all = await voicesOfKnown(spans, windows)
+    expect(all.voices).toBe(2)
+    expect(all.turns.map((t) => t.startMs)).toEqual(spans.map((s) => s.startMs))
+    const voiceOf = new Map(all.turns.map((t) => [t.startMs, t.voice]))
+    expect(voiceOf.get(0)).toBe(voiceOf.get(10_000))
+    expect(voiceOf.get(0)).not.toBe(voiceOf.get(5000))
+    // the last line's windows are gone: it has no voice; the others still do
+    const last = new Set(wanted.filter((w) => w.span === 5).map((w) => w.key))
+    const partial = await voicesOfKnown(spans, windows.filter(([key]) => !last.has(key)))
+    expect(partial.turns.map((t) => t.startMs)).toEqual(spans.slice(0, 5).map((s) => s.startMs))
+    expect(partial.voices).toBe(2)
   })
 })
 

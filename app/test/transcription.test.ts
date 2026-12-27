@@ -54,7 +54,7 @@ const disposers: Array<() => void> = []
 afterEach(async () => { disposers.splice(0).forEach((d) => d()); await settleTranscription(2000); stopTranscriptionServer() })
 
 /** both hooks over one shared start/stop fan-out, registered in the order asked for */
-function rig(order: 'capture-first' | 'transcription-first', t: { dictionary?: () => import('../src/shared/dictionary').DictionaryEntry[]; transcriber?: (c: Chunk, heard?: (language: string, chars: number) => void, opts?: { partial?: boolean }) => Promise<Line[]> | Line[]; sendPartial?: (p: TranscriptPartial) => void; modelPath?: () => string | undefined; refresh?: (id: string) => void; holdMs?: number; queued?: (id: string) => void } = {}) {
+function rig(order: 'capture-first' | 'transcription-first', t: { dictionary?: () => import('../src/shared/dictionary').DictionaryEntry[]; transcriber?: (c: Chunk, heard?: (language: string, chars: number) => void, opts?: { partial?: boolean }) => Promise<Line[]> | Line[]; sendPartial?: (p: TranscriptPartial) => void; modelPath?: () => string | undefined; refresh?: (id: string) => void; saved?: (id: string) => void; holdMs?: number; queued?: (id: string) => void } = {}) {
   const starts: Array<(m: Meeting) => void> = [], stops: Array<(m: Meeting) => void> = []
   const onStart = (fn: (m: Meeting) => void) => { starts.push(fn); return () => {} }
   const onStop = (fn: (m: Meeting) => void) => { stops.push(fn); return () => {} }
@@ -62,7 +62,7 @@ function rig(order: 'capture-first' | 'transcription-first', t: { dictionary?: (
   const sent: string[] = [], warns: string[] = []
   const hookT = () => disposers.push(hookTranscription({
     dictionary: t.dictionary, store, modelPath: t.modelPath ?? (() => '/model.bin'), send: (s) => sent.push(`${s.track}:${s.text}`), warn: (c) => warns.push(c),
-    sendPartial: t.sendPartial, refresh: t.refresh, holdMs: t.holdMs, queued: t.queued, transcriber: 'transcriber' in t ? t.transcriber : async (c) => says(c), onStart, onStop, pidFile: undefined,
+    sendPartial: t.sendPartial, refresh: t.refresh, saved: t.saved, holdMs: t.holdMs, queued: t.queued, transcriber: 'transcriber' in t ? t.transcriber : async (c) => says(c), onStart, onStop, pidFile: undefined,
   }))
   const hookC = () => hookCapture({
     dirOf: (id) => `/m/${id}`, onStart, onStop, stopMeeting: (id) => stops.forEach((f) => f({ id } as Meeting)),
@@ -94,6 +94,15 @@ describe('live transcription of a meeting', () => {
     const texts = store.segments(m.id).map(s => s.text)
     expect(texts).toContain('simora was here.')
     expect(texts).toContain('Zimora, Zimora and simoras.')
+  })
+
+  it('notes a meeting whose lines were saved (live speaker labels name them as they arrive)', async () => {
+    const saved: string[] = []
+    const r = rig('transcription-first', { holdMs: 0, saved: (id) => saved.push(id) }), m = meeting()
+    r.begin(m); r.procs[0].say('me', 0)
+    await vi.waitFor(() => expect(saved.length).toBeGreaterThan(0))
+    expect(saved.every((id) => id === m.id)).toBe(true)
+    await r.stop(m)
   })
 
   it('cancels a finishing live transcript without waiting for the old read or accepting its late words', async () => {

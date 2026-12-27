@@ -2,6 +2,7 @@ import { utilityProcess } from 'electron'
 import { createRequire } from 'node:module'
 import { dirname } from 'node:path'
 import type { TellApart } from './index'
+import type { Span, VoiceTurn } from './run'
 import type { EmbedRequest, VoicesEvent } from './worker'
 
 /**
@@ -55,4 +56,15 @@ export const embedProcess = (workerPath: string) => (request: EmbedRequest): Pro
   proc.on('message', (e: VoicesEvent) => end(() => (e.type === 'embedded' ? resolve(e.windows) : reject(new Error(e.type === 'error' ? e.message : 'an answer that was not asked for')))))
   proc.on('exit', code => end(() => reject(new Error(`the voices process ended (${code})`))))
   proc.postMessage(request)
+})
+
+/** the voices so far, told apart while the meeting records (live.ts): the same worker, in a process of its own, gone when it answers */
+export type LiveClusterRequest = { spans: Span[]; known: Array<[string, Float32Array]> }
+export const clusterProcess = (workerPath: string) => (request: LiveClusterRequest): Promise<{ turns: VoiceTurn[]; voices: number }> => new Promise((resolve, reject) => {
+  const proc = utilityProcess.fork(workerPath, [], { serviceName: 'Yogurt Voices', env: workerEnv(process.env) })
+  let done = false
+  const end = (fn: () => void) => { if (done) return; done = true; proc.kill(); fn() }
+  proc.on('message', (e: VoicesEvent) => end(() => (e.type === 'clustered' ? resolve({ turns: e.turns, voices: e.voices }) : reject(new Error(e.type === 'error' ? e.message : 'an answer that was not asked for')))))
+  proc.on('exit', code => end(() => reject(new Error(`the voices process ended (${code})`))))
+  proc.postMessage({ cluster: true, ...request })
 })

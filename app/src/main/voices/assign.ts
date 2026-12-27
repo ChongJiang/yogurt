@@ -1,4 +1,5 @@
 import { AUDIO_SPEAKER } from '../../shared/audioUpload'
+import { micBlank } from '../../shared/micVoice'
 import type { VoiceTurn } from './run'
 
 /**
@@ -84,4 +85,42 @@ export function nameVoices(lines: NamedLine[], turns: VoiceTurn[], voices: numbe
   // voices come numbered by how much they are heard (cluster.ts), so Speaker 1 is the one heard most
   if (!o.fill && o.numbers !== false) for (const v of left.sort((a, b) => a - b)) nameOf.set(v, `Speaker ${next++}`)
   return open.flatMap(l => { const speaker = nameOf.get(voiceOf.get(l.id)!); return speaker ? [{ id: l.id, speaker }] : [] })
+}
+
+/**
+ * Names for a room told apart while it records, and again when it stops: every line with a voice gets Speaker N.
+ * A number the lines already have stays with the voice most of them had (the grouping numbers the voices anew each
+ * round, by how much each was heard); a voice with no number yet takes the next one. Only lines whose name changes
+ * are given. With fewer than two voices there is nobody to tell apart: nothing is named.
+ */
+export function liveNames(lines: NamedLine[], turns: VoiceTurn[], voices: number): Array<{ id: number; speaker: string }> {
+  if (voices < 2) return []
+  const voiceOf = voiceOfLines(lines, turns)
+  // no name yet (me / null), or a Speaker N given before: a name from the call app is never changed
+  const open = lines.filter((l) => micBlank(l.speaker) || LABEL.test(l.speaker ?? ''))
+  // the number each voice mostly had so far
+  const had = new Map<number, Map<string, number>>()
+  for (const l of open) {
+    const v = voiceOf.get(l.id)
+    if (v == null || !LABEL.test(l.speaker ?? '')) continue
+    const m = had.get(v) ?? new Map<string, number>()
+    m.set(l.speaker!, (m.get(l.speaker!) ?? 0) + 1)
+    had.set(v, m)
+  }
+  const heard = [...new Set(open.map((l) => voiceOf.get(l.id)).filter((v): v is number => v != null))]
+  const nameOf = new Map<number, string>()
+  const taken = new Set<string>()
+  // a number goes to the voice with the most lines that had it, and to one voice only
+  const kept = heard.map((v) => {
+    const best = [...(had.get(v) ?? [])].sort((a, b) => b[1] - a[1] || Number(LABEL.exec(a[0])?.[1]) - Number(LABEL.exec(b[0])?.[1]))[0]
+    return { v, label: best?.[0], count: best?.[1] ?? 0 }
+  }).filter((k) => k.label && k.count > 0).sort((a, b) => b.count - a.count || a.v - b.v)
+  for (const k of kept) { if (taken.has(k.label!)) continue; taken.add(k.label!); nameOf.set(k.v, k.label!) }
+  let next = Math.max(0, ...lines.map((l) => Number(LABEL.exec(l.speaker ?? '')?.[1] ?? 0))) + 1
+  for (const v of [...heard].sort((a, b) => a - b)) if (!nameOf.has(v)) nameOf.set(v, `Speaker ${next++}`)
+  return open.flatMap((l) => {
+    const v = voiceOf.get(l.id)
+    const speaker = v == null ? undefined : nameOf.get(v)
+    return speaker && speaker !== l.speaker ? [{ id: l.id, speaker }] : []
+  })
 }

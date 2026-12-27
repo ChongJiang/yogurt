@@ -109,11 +109,12 @@ import { FakeEngine } from './notes/fake'
 import { hookNotes } from './notes'
 import { hookTemplates } from './notes/templatesIpc'
 import { hookVoices } from './voices'
+import { hookLiveVoices } from './voices/live'
 import { touchedMeetings } from './voices/touched'
 import { voiceModel } from './voices/model'
 import { hookPrecompute } from './voices/precompute'
 import { passedMeetings } from './voices/passed'
-import { embedProcess, voicesProcess } from './voices/process'
+import { clusterProcess, embedProcess, voicesProcess } from './voices/process'
 import { hookReadAhead, readAheadAllowed } from './notes/readAhead'
 import { createQueue, isSmallMac, notesMemory } from './notes/queue'
 import type { ContextChip } from '../shared/askContext'
@@ -972,6 +973,7 @@ app.whenReady().then(() => {
   let rereads: ReturnType<typeof createRereads> | undefined
   let cohereRereads: ReturnType<typeof createRereads> | undefined
   const asrNow = (language?: string | null) => { const i = setup.installed(); return i && asrFor(i, language === undefined ? spokenSetting(loadSettings(settingsFile)) : language === 'en' ? 'en' : 'multi') }
+  let linesSaved: ((id: string) => void) | undefined
   // Abort notes before any recording path can warm speech (including capture restarts and Resume).
   onMeetingStart(() => queue.recordingChanged())
   hookTranscription({ dictionary, store, modelPath: language => asrNow(language)?.path, smallerModels: () => setup.installed()?.smallerAsr ?? [],
@@ -1000,6 +1002,7 @@ app.whenReady().then(() => {
   },
     nameOf: (id, a, b) => callNames.nameFor(id, a, b),
     refresh: (id) => { win?.webContents.send('transcript:speakers', id); sendWidgetTranscript('transcript:speakers', id) },
+    saved: (id) => linesSaved?.(id),
     sendPartial: (part) => { win?.webContents.send('transcript:partial', part); sendWidgetTranscript('transcript:partial', part) },
     warn: (code) => tell({ t: 'warn', code }), pidFile: join(userDataDir(), 'whisper-server.pid'),
     // whisper-server went down mid-meeting (#127): the rest is read from the saved recording once the transcript is settled
@@ -1178,11 +1181,18 @@ app.whenReady().then(() => {
   // the slow part, listening, is done while the meeting records, so little is left when it stops (voices/precompute.ts).
   // Not on a small Mac: the speech models need its memory while it records, and the pass does it all afterwards
   const early = hookPrecompute({
-    store, on: () => !isFake() && !smallMac && speakersApart(), model: voicesModel.path, backlogMs: transcriptionBacklogMs,
+    store, on: () => !isFake() && speakersApart(), rounds: () => !smallMac, model: voicesModel.path, backlogMs: transcriptionBacklogMs,
     onStart: onMeetingStart, onStop: onMeetingStop,
     onAudio: (fn) => onCaptureStart((c, id) => fn(id, (cb) => c.on('pcm', (track, ms, samples) => cb(track, ms, samples)))),
     embed: embedProcess(join(__dirname, 'voices.js')), dirOf: (id) => join(userDataDir(), 'meetings', id),
   })
+  const voicesChanged = (id: string) => { win?.webContents.send('transcript:speakers', id); sendWidgetTranscript('transcript:speakers', id); win?.webContents.send('meetings:changed'); notes.applyPeople(id) }
+  // a room's lines are named by their voices as they are saved (voices/live.ts); the pass after the meeting names them again
+  const live = hookLiveVoices({
+    store, early, on: () => !isFake() && speakersApart(), model: voicesModel.path, backlogMs: transcriptionBacklogMs,
+    cluster: clusterProcess(join(__dirname, 'voices.js')), onStart: onMeetingStart, onStop: onMeetingStop, changed: voicesChanged,
+  })
+  linesSaved = (id) => live.saved(id)
   const voices = hookVoices({
     early,
     store, queue, on: speakersApart, model: voicesModel.path, myNames: () => [me(), macName()], off: isFake() && process.env.YOGURT_FAKE_VOICES !== '1', fake: isFake(),
@@ -1190,10 +1200,11 @@ app.whenReady().then(() => {
     passed: passedMeetings(join(userDataDir(), 'voices-passed.json')),
     meetings: () => store.finishedIds(1000), touched: touchedMeetings(store.db),
     helper: audioHelperPath, tellApart: voicesProcess(join(__dirname, 'voices.js')),
-    changed: (id) => { win?.webContents.send('transcript:speakers', id); sendWidgetTranscript('transcript:speakers', id); win?.webContents.send('meetings:changed'); notes.applyPeople(id) },
+    changed: voicesChanged,
     after: (id) => callNames.fill(id),
     // a stopped transcript has only part of the lines: the voices and the last names wait until it is continued
     stopped: (id) => store.meeting(id)?.transcriptionState === 'stopped',
+    live: (id) => live.labeled(id),
   })
   // every finished meeting, whenever its summary is written (or never): once its transcript and the call's names are in.
   // One transcribed later from its recording gets its turn then (savedTranscriptions)

@@ -2,7 +2,7 @@ import { setImmediate as yieldThread } from 'node:timers/promises'
 import type { Store } from '../store'
 import type { Queue } from '../notes/queue'
 import { inRoom, micBlank } from '../../shared/micVoice'
-import { LABEL, nameVoices, unnamed } from './assign'
+import { LABEL, liveNames, nameVoices, unnamed } from './assign'
 import { namesByUnmuted, unmutedPoints } from './unmuted'
 import type { VoicesRequest } from './worker'
 
@@ -15,7 +15,8 @@ import type { VoicesRequest } from './worker'
  * track: with two or more voices every one of them gets a number, the person's own too (nobody is guessed to be
  * "You"); with one voice the lines stay as they are. A call is never numbered: the mic is the person, the other side
  * is its own track, and the call app names people. The one use of voices there is carrying the names Zoom gives by who
- * is unmuted (unmuted.ts) to the rest of that voice's lines.
+ * is unmuted (unmuted.ts) to the rest of that voice's lines. A room's lines are also named while it records (live.ts):
+ * this pass then names them again over the whole recording, keeping the numbers they already had (liveNames).
  *
  * Each pass is a job in the model queue (notes/queue.ts), so it never runs next to the notes model's work, and on a
  * small Mac never while a meeting records. Most of the listening is done while the meeting records (precompute.ts).
@@ -81,6 +82,8 @@ export function hookVoices(p: {
    * call's names do not take their last step, until the transcript is whole (both read the whole of it)
    */
   stopped?: (id: string) => boolean
+  /** a room whose lines were named while it recorded (live.ts): those Speaker numbers are provisional, so this pass names its lines again */
+  live?: (id: string) => boolean
   /** off: nothing runs (fake mode, unless a test asks for voices) */
   off?: boolean
   /** a test's stand-in for the model: no download, no worker; each line of the other side another voice, in turn,
@@ -105,7 +108,9 @@ export function hookVoices(p: {
     // an uploaded recording is one file with no call behind it (a voice memo of a room), kept on the other side's track:
     // it is numbered like a room (#328)
     const numbers = room || (m ?? p.store.meeting(id))?.source === 'audio-file'
-    return { room, track, open: room ? micBlank : unnamed, fill, named, lines, numbers }
+    // named while it recorded (voices/live.ts): its Speaker numbers are provisional until this pass names the room again
+    const live = room && !!p.live?.(id) && !!p.passed && (p.passed.version(id) ?? 0) < VOICES_VERSION
+    return { room, track, open: room ? (s: string | null) => micBlank(s) || (live && LABEL.test(s ?? '')) : unnamed, fill, named, lines, numbers, live }
   }
   /** the name the call app gave a line; none for a line with no name, or a number from an older pass */
   const given = (speaker: string | null) => (unnamed(speaker) || LABEL.test(speaker!) ? null : speaker)
@@ -178,7 +183,8 @@ export function hookVoices(p: {
     if (p.store.meeting(id)?.state === 'recording' || now.track !== track || now.named) return
     // on a call, who the app showed unmuted names voices it never marked talking (#230)
     const known = room ? undefined : namesByUnmuted(turns, unmuted(id))
-    const named = nameVoices(lines, turns, voices, { open: now.open, fill: now.fill, known, numbers: now.numbers })
+    // a room named while it recorded keeps its numbers where their voices still are (liveNames), over the whole recording
+    const named = now.live ? liveNames(lines, turns, voices) : nameVoices(lines, turns, voices, { open: now.open, fill: now.fill, known, numbers: now.numbers })
     if (named.length) {
       p.store.setSegmentSpeakers(named)
       for (const name of new Set(named.map(n => n.speaker))) p.store.speakerOrder(id, name)

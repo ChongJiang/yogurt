@@ -152,7 +152,7 @@ describe('the pass with windows known from earlier', () => {
 })
 
 describe('a meeting listened to while it is recorded', () => {
-  function setup(o: { on?: () => boolean; model?: () => string | undefined; backlogMs?: () => number; deferred?: boolean; dir?: string; room?: boolean } = {}) {
+  function setup(o: { on?: () => boolean; rounds?: () => boolean; roundMs?: number; model?: () => string | undefined; backlogMs?: () => number; deferred?: boolean; dir?: string; room?: boolean } = {}) {
     const dir = o.dir ?? tmp()
     const store = openStore(join(tmp(), 'yogurt.db')); stores.push(store)
     const m = store.createMeeting({ title: 'Sync', startedAt: 1, endedAt: null, eventId: null, app: null, attendees: [], state: 'recording' })
@@ -163,10 +163,10 @@ describe('a meeting listened to while it is recorded', () => {
     const e = engine()
     let hold: Promise<void> | undefined
     const early = hookPrecompute({
-      store, on: o.on ?? (() => true), model: o.model ?? (() => '/models/voices/voice.onnx'), backlogMs: o.backlogMs ?? (() => 0),
+      store, on: o.on ?? (() => true), rounds: o.rounds, model: o.model ?? (() => '/models/voices/voice.onnx'), backlogMs: o.backlogMs ?? (() => 0),
       onStart: (fn) => starts.push(fn), onStop: (fn) => stops.push(fn), onAudio: (fn) => fn(m.id, (cb) => { feed = cb }),
       embed: async (request) => { rounds.push(request); await hold; return request.clips.map(([key, samples]) => [key, e.embed(samples)]) },
-      dirOf: (id) => join(dir, id), roundMs: 3_600_000, log: (s) => logs.push(s),
+      dirOf: (id) => join(dir, id), roundMs: o.roundMs ?? 3_600_000, log: (s) => logs.push(s),
     })
     const track = o.room === false ? 'them' as const : 'me' as const
     let at = 0
@@ -287,6 +287,58 @@ describe('a meeting listened to while it is recorded', () => {
     for (let i = 0; i < 4; i++) s.say(i % 2 ? 0.5 : -0.5)
     await s.early.roundNow(s.m.id)
     expect(s.rounds).toEqual([])
+  })
+  it('a round asked for by a live update embeds what is new and gives back every window known for the lines', async () => {
+    const s = setup()
+    s.begin()
+    for (let i = 0; i < 4; i++) s.say(i % 2 ? 0.5 : -0.5)
+    const first = await s.early.liveReady(s.m.id, 'me', s.spans())
+    const wanted = planWindows(s.spans()).wanted.map((w) => w.key)
+    expect(first.skipped).toBeUndefined()
+    expect(first.known.map(([k]) => k).sort()).toEqual([...wanted].sort())
+    expect(s.rounds).toHaveLength(1)
+    expect(readWindows(s.file)).toHaveLength(wanted.length)
+    // nothing new: no round at all
+    await s.early.liveReady(s.m.id, 'me', s.spans())
+    expect(s.rounds).toHaveLength(1)
+    s.say(0.5)
+    const again = await s.early.liveReady(s.m.id, 'me', s.spans())
+    expect(s.rounds).toHaveLength(2)
+    expect(again.known.length).toBeGreaterThan(first.known.length)
+  })
+  it('a live round is skipped while transcription is behind or a round is already running, and says why', async () => {
+    let backlog = 30_000
+    const s = setup({ backlogMs: () => backlog })
+    s.begin(); s.say(0.5); s.say(-0.5)
+    expect(await s.early.liveReady(s.m.id, 'me', s.spans())).toMatchObject({ known: [], skipped: expect.stringMatching(/behind/) })
+    expect(s.rounds).toHaveLength(0)
+    backlog = 0
+    let release!: () => void
+    s.hold(new Promise<void>((r) => { release = r }))
+    const first = s.early.liveReady(s.m.id, 'me', s.spans())
+    await new Promise((r) => setTimeout(r, 10))
+    expect(await s.early.liveReady(s.m.id, 'me', s.spans())).toMatchObject({ known: [], skipped: expect.stringMatching(/still running/) })
+    release(); s.hold()
+    await first
+    expect(s.rounds).toHaveLength(1)
+  })
+  it('a live round does nothing when it is off or the voice model is not here', async () => {
+    for (const o of [{ on: () => false }, { model: () => undefined }]) {
+      const s = setup(o)
+      s.begin(); s.say(0.5)
+      // no session was started at all: nothing is known, and live.ts does not call it when off
+      expect(await s.early.liveReady(s.m.id, 'me', s.spans())).toEqual({ known: [] })
+      expect(s.rounds).toHaveLength(0)
+    }
+  })
+  it('a small Mac skips the periodic rounds, but a live update still embeds lines as they arrive', async () => {
+    const s = setup({ rounds: () => false, roundMs: 15 })
+    s.begin(); s.say(0.5); s.say(-0.5)
+    await new Promise((r) => setTimeout(r, 60))
+    expect(s.rounds).toHaveLength(0)
+    const r = await s.early.liveReady(s.m.id, 'me', s.spans())
+    expect(r.known.length).toBeGreaterThan(0)
+    expect(s.rounds).toHaveLength(1)
   })
 })
 

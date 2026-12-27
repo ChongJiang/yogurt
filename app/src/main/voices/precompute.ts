@@ -10,12 +10,13 @@ import type { EmbedRequest } from './worker'
  * (36 of the 48 seconds the pass took on a 29-minute meeting). Every few minutes the lines saved since the last
  * round are embedded from a copy of the audio in memory, and the embeddings kept (cache.ts). Nothing is written to
  * the transcript and nothing is shown. When the meeting stops, the pass (index.ts) is handed what is known and the
- * audio of what is not yet, and only has to group the voices.
+ * audio of what is not yet, and only has to group the voices. A room named as it records (live.ts) asks for a round
+ * with each new line through liveReady, instead of waiting for the timer.
  *
  * It never gets in the way of the meeting: a round is skipped while the one before runs or transcription is behind,
- * it runs on one thread in a process that is there for the round only, and a small Mac doesn't do it at all (the
- * pass then listens to the whole recording afterwards, as before). A meeting transcribed after the call has no
- * lines while it records, so there is nothing to do early either.
+ * it runs on one thread in a process that is there for the round only, and a small Mac skips the periodic rounds
+ * (the pass then listens to the whole recording afterwards, as before; only the rounds a live update asks for run).
+ * A meeting transcribed after the call has no lines while it records, so there is nothing to do early either.
  */
 export const ROUND_MS = 5 * 60_000
 /** a round is skipped while transcription has more than this much audio waiting: it comes first */
@@ -48,8 +49,10 @@ type Session = { audio: Record<Track, RecentAudio>; known: Record<Track, Map<str
 
 export function hookPrecompute(p: {
   store: Pick<Store, 'segments' | 'meeting'>
-  /** telling speakers apart is on, and this computer has the room for it while it records (not a small Mac) */
+  /** telling speakers apart is on, and this computer has the room for it while it records */
   on: () => boolean
+  /** the periodic rounds while a meeting records (default on): off on a small Mac, where only the rounds a live update asks for run */
+  rounds?: () => boolean
   /** the voice model's file once it is downloaded and checked */
   model: () => string | undefined
   /** the most audio waiting for transcription, in ms */
@@ -76,29 +79,39 @@ export function hookPrecompute(p: {
     return { track, spans: all.filter(s => s.track === track).map(s => ({ startMs: s.startMs, endMs: s.endMs })) }
   }
 
-  const round = async (id: string, s: Session) => {
+  /** embeds these clips in the worker, adds the fresh windows to the session and its cache file; how many were new
+   * (null: the session was replaced while the worker ran) */
+  const learn = async (id: string, s: Session, track: Track, clips: Array<[string, Float32Array]>, embedding: string): Promise<number | null> => {
+    const windows = await p.embed({ embed: true, embedding, clips })
+    if (sessions.get(id) !== s) return null
+    const fresh: Embedded[] = windows.filter(([key]) => !s.known[track].has(key)).map(([key, emb]) => ({ track, key, emb }))
+    for (const w of fresh) s.known[track].set(w.key, w.emb)
+    appendWindows(s.file, fresh)
+    if (s.recording) s.early += fresh.length
+    return fresh.length
+  }
+
+  const round = async (id: string, s: Session): Promise<{ embedded: number; skipped?: string }> => {
     const embedding = p.model()
-    if (!embedding || !p.on()) return
+    if (!embedding || !p.on()) return { embedded: 0 }
     const { track, spans } = sideOf(id)
     // on a call the voices only carry the names Zoom gives by who is unmuted (index.ts due): other calls aren't listened to
-    if (track === 'them' && p.store.meeting(id)?.app !== 'Zoom') return
+    if (track === 'them' && p.store.meeting(id)?.app !== 'Zoom') return { embedded: 0 }
     const clips = roundClips(spans, key => s.known[track].has(key), s.audio[track]).slice(0, ROUND_WINDOWS)
-    if (!clips.length) return
+    if (!clips.length) return { embedded: 0 }
     const skip = skipRound({ running: s.running, backlogMs: p.backlogMs() })
-    if (skip) { log(`voices: round skipped: ${skip}`); return }
+    if (skip) { log(`voices: round skipped: ${skip}`); return { embedded: 0, skipped: skip } }
     s.running = true
     const started = Date.now()
     try {
-      const windows = await p.embed({ embed: true, embedding, clips })
-      if (sessions.get(id) !== s) return
-      const fresh: Embedded[] = windows.filter(([key]) => !s.known[track].has(key)).map(([key, emb]) => ({ track, key, emb }))
-      for (const w of fresh) s.known[track].set(w.key, w.emb)
-      appendWindows(s.file, fresh)
-      if (s.recording) s.early += fresh.length
+      const fresh = await learn(id, s, track, clips, embedding)
+      if (fresh === null) return { embedded: 0 }
       // counts only: main.log is pasted into public issues
-      log(`voices: round during the meeting: ${fresh.length} windows embedded in ${Date.now() - started} ms (${s.known[track].size} known so far)`)
+      log(`voices: round during the meeting: ${fresh} windows embedded in ${Date.now() - started} ms (${s.known[track].size} known so far)`)
+      return { embedded: fresh }
     } catch (e) {
       log(`voices: round failed after ${Date.now() - started} ms: ${e instanceof Error ? e.message : String(e)}`)
+      return { embedded: 0, skipped: 'failed' }
     } finally { s.running = false }
   }
 
@@ -111,7 +124,7 @@ export function hookPrecompute(p: {
     const s: Session = { audio: { me: new RecentAudio(), them: new RecentAudio() }, known: sessions.get(m.id)?.known ?? load(file), file, running: false, recording: true, early: 0 }
     clearInterval(sessions.get(m.id)?.timer)
     sessions.set(m.id, s)
-    s.timer = setInterval(() => { void round(m.id, s) }, p.roundMs ?? ROUND_MS)
+    s.timer = setInterval(() => { if (p.rounds?.() ?? true) void round(m.id, s) }, p.roundMs ?? ROUND_MS)
     s.timer.unref?.()
   })
   p.onAudio((id, listen) => {
@@ -151,7 +164,32 @@ export function hookPrecompute(p: {
       sessions.delete(id)
       forgetWindows(fileOf(id))
     },
+    /**
+     * A round asked for while the meeting records (voices/live.ts): embed the windows of these lines not known yet,
+     * from the audio still in memory, and give back every window of theirs that is known now. skipped: why no round
+     * ran (the caller tries again later). These rounds are not logged: one runs for every new line.
+     */
+    async liveReady(id: string, track: Track, spans: Span[]): Promise<{ known: Array<[string, Float32Array]>; skipped?: string }> {
+      const s = sessions.get(id)
+      if (!s) return { known: [] }
+      const embedding = p.model()
+      if (!embedding || !p.on()) return { known: [], skipped: 'off' }
+      const keys = new Set(planWindows(spans).wanted.map((w) => w.key))
+      const knownNow = (): Array<[string, Float32Array]> => [...s.known[track]].filter(([key]) => keys.has(key))
+      const clips = roundClips(spans, (key) => s.known[track].has(key), s.audio[track]).slice(0, ROUND_WINDOWS)
+      if (!clips.length) return { known: knownNow() }
+      const skip = skipRound({ running: s.running, backlogMs: p.backlogMs() })
+      if (skip) return { known: [], skipped: skip }
+      s.running = true
+      try {
+        await learn(id, s, track, clips, embedding)
+        return { known: sessions.get(id) === s ? knownNow() : [] }
+      } catch (e) {
+        log(`voices: round failed: ${e instanceof Error ? e.message : String(e)}`)
+        return { known: [], skipped: 'failed' }
+      } finally { s.running = false }
+    },
     /** one round now (tests) */
-    roundNow: (id: string): Promise<void> => { const s = sessions.get(id); return s ? round(id, s) : Promise.resolve() },
+    roundNow: (id: string): Promise<{ embedded: number; skipped?: string }> => { const s = sessions.get(id); return s ? round(id, s) : Promise.resolve({ embedded: 0 }) },
   }
 }

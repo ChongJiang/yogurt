@@ -182,3 +182,15 @@ export async function voiceTurns(audio: AsyncIterable<Float32Array>, spans: Span
   const placed = placeShort(brief, turns, centres)
   return { turns: [...turns, ...placed.turns].sort((a, b) => a.startMs - b.startMs), voices: folded.count, short: { byVoice: placed.byVoice, byNeighbour: placed.byNeighbour }, windows: { embedded, known: reused } }
 }
+
+/**
+ * The voices of lines from windows embedded already (nothing is read from the audio; voices/live.ts): a line with no
+ * window known is left out. Short lines go with the voice of the line nearest them.
+ */
+export async function voicesOfKnown(spans: Span[], known: Map<string, Float32Array> | Array<[string, Float32Array]>): Promise<{ turns: VoiceTurn[]; voices: number }> {
+  const embeddings = known instanceof Map ? known : new Map(known)
+  const never: AsyncIterable<Float32Array> = { [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true as const, value: undefined }) }) }
+  const missing: Engine = { embed: () => { throw new Error('no audio to listen to') } }
+  const { turns, voices } = await voiceTurns(never, spans, missing, undefined, (key) => embeddings.get(key))
+  return { turns, voices }
+}

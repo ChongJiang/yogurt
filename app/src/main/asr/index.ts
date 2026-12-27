@@ -285,6 +285,8 @@ export function hookTranscription(p: {
   send: (seg: Omit<Segment, 'id'>) => void
   /** saved echoes changed during recording or the final sweep: the window reads them again */
   refresh?: (meetingId: string) => void
+  /** new lines were saved for this meeting (a live room's voices are named as its lines arrive, voices/live.ts) */
+  saved?: (meetingId: string) => void
   /** a quick reading of what is being said right now; none: no partials */
   sendPartial?: (part: TranscriptPartial) => void
   /** for tests: how long a me line waits for the echo check, and the extra wait while their line is on its way */
@@ -545,6 +547,7 @@ export function hookTranscription(p: {
       pipeline: transcribe ? createPipeline({ meetingId: id, transcribe, save: (segs) => {
         try { if(options?.save) options.save(segs); else p.store.addSegments(segs) } catch (e) { saveFailed = true; throw e }
         if (segs.some(s => s.hidden)) p.refresh?.(id)
+        if (!options?.save) { try { p.saved?.(id) } catch (e) { console.error('noting saved lines failed', e) } }
       }, emit: options?.save ? () => {} : seg => {
         if (s.live && seg.text.trim()) s.live.quietSince = Date.now()
         p.send(seg)

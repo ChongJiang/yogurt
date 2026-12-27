@@ -3,7 +3,7 @@ import { cpus } from 'node:os'
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads'
 import { spectral, type Level } from './cluster'
 import { helperDecode } from '../asr/backfill'
-import { voiceTurns, type Span, namedLines } from './run'
+import { voiceTurns, voicesOfKnown, type Span, type VoiceTurn, namedLines } from './run'
 import { sherpaEngine } from './sherpa'
 
 /**
@@ -20,11 +20,14 @@ export type VoicesRequest = { file: string; helper: string; embedding: string; s
   names?: Array<string | null> }
 /** a round while the meeting is recorded: these windows embedded and nothing else (precompute.ts) */
 export type EmbedRequest = { embed: true; embedding: string; clips: Array<[string, Float32Array]> }
+/** the voices so far, told apart while the meeting records from windows embedded already (live.ts): no audio is read */
+export type ClusterRequest = { cluster: true; spans: Span[]; known: Array<[string, Float32Array]> }
 export type VoicesEvent =
   | { type: 'progress'; seconds: number }
   | { type: 'result'; turns: Array<{ startMs: number; endMs: number; voice: number }>; voices: number; short?: { byVoice: number; byNeighbour: number }; windows?: { embedded: number; known: number }
       named?: Array<{ startMs: number; endMs: number; name: string; was: string | null }> }
   | { type: 'embedded'; windows: Array<[string, Float32Array]> }
+  | { type: 'clustered'; turns: VoiceTurn[]; voices: number }
   | { type: 'error'; message: string }
 
 // half the cores, at most 4: the notes model may be loading on the rest
@@ -55,10 +58,15 @@ const inThread = (affinity: number[][], p: number) => new Promise<Level>((resolv
 if (!isMainThread) {
   const { affinity, p } = workerData as { affinity: number[][]; p: number }
   parentPort!.postMessage(spectral(affinity, p))
-} else process.parentPort.on('message', ({ data }: { data: VoicesRequest | EmbedRequest }) => {
+} else process.parentPort.on('message', ({ data }: { data: VoicesRequest | EmbedRequest | ClusterRequest }) => {
   const send = (e: VoicesEvent) => process.parentPort.postMessage(e)
   void (async () => {
     try {
+      if ('cluster' in data) {
+        // every window was embedded while the meeting recorded (precompute.ts liveReady): nothing is read, no model loaded
+        send({ type: 'clustered', ...(await voicesOfKnown(data.spans, data.known)) })
+        return
+      }
       if ('embed' in data) {
         // one thread: the meeting is still being recorded and transcribed on the others
         const engine = sherpaEngine(data.embedding, 1)
