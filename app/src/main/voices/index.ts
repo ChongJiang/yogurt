@@ -184,7 +184,7 @@ export function hookVoices(p: {
     // on a call, who the app showed unmuted names voices it never marked talking (#230)
     const known = room ? undefined : namesByUnmuted(turns, unmuted(id))
     // a room named while it recorded keeps its numbers where their voices still are (liveNames), over the whole recording
-    const named = now.live ? liveNames(lines, turns, voices) : nameVoices(lines, turns, voices, { open: now.open, fill: now.fill, known, numbers: now.numbers })
+    const named = now.live ? liveNames(lines, turns, voices, { compact: true }) : nameVoices(lines, turns, voices, { open: now.open, fill: now.fill, known, numbers: now.numbers })
     if (named.length) {
       p.store.setSegmentSpeakers(named)
       for (const name of new Set(named.map(n => n.speaker))) p.store.speakerOrder(id, name)

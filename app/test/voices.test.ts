@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { clusterVoices, clusterVoicesWith, kmeans, spectral } from '../src/main/voices/cluster'
 import { liveNames, nameVoices, voiceOfLines, type NamedLine } from '../src/main/voices/assign'
-import { placeShort, shortWindow, voiceTurns, voicesOfKnown, RATE, SHORT_WIN_S, type Engine } from '../src/main/voices/run'
+import { placeShort, shortWindow, voiceTurns, voicesOfKnown, windowKey, RATE, SHORT_WIN_S, type Engine } from '../src/main/voices/run'
 import { planWindows } from '../src/main/voices/run'
 import { foldSmall, VOICE_MIN_MS } from '../src/main/voices/floor'
 import type { VoiceTurn } from '../src/main/voices/run'
@@ -166,6 +166,12 @@ describe('liveNames: a room named while it records', () => {
     const turns = lines.map((l, i) => turn(l.startMs, l.endMs, i < 3 ? 0 : 1))
     expect(liveNames(lines, turns, 2)).toEqual([{ id: 2, speaker: 'Speaker 1' }, { id: 5, speaker: 'Speaker 2' }])
   })
+  it('closes the gaps a merged voice left in the numbers at the end, keeping their order', () => {
+    const lines = [line(1, 0, 4000, 'Speaker 1'), line(2, 5000, 9000, 'Speaker 3'), line(3, 11_000, 15_000, 'Speaker 3'), line(4, 16_000, 20_000, 'Speaker 1')]
+    const turns = [turn(0, 4000, 0), turn(5000, 15_000, 1), turn(16_000, 20_000, 0)]
+    expect(liveNames(lines, turns, 2)).toEqual([])
+    expect(liveNames(lines, turns, 2, { compact: true })).toEqual([{ id: 2, speaker: 'Speaker 2' }, { id: 3, speaker: 'Speaker 2' }])
+  })
   it('never changes a name from elsewhere, and names nothing with one voice', () => {
     const turns = [turn(0, 10_000, 0), turn(10_000, 20_000, 1)]
     const lines = [line(1, 0, 4000, 'Ahmed'), line(2, 5000, 9000, 'me'), line(3, 11_000, 19_000, 'me')]
@@ -307,6 +313,26 @@ describe('lines too short to work the voices out from still get one', () => {
     // and the long lines have the voices they would have had without them
     const alone = await voiceTurns(audio(), long, engine)
     expect(r.turns.filter(t => t.endMs - t.startMs >= 500)).toEqual(alone.turns)
+  })
+  it('a line under 1.5 s is listened to in a window around its middle, never into the lines either side', () => {
+    const spans = [{ startMs: 0, endMs: 5000 }, { startMs: 6000, endMs: 6600 }, { startMs: 8000, endMs: 12_000 }]
+    expect(planWindows(spans).wanted.map((w) => w.key)).toContain(windowKey(5.7, 6.9))
+  })
+  it('all lines short: the windows around them are grouped like any other meeting', async () => {
+    const engine: Engine = { embed: samples => Float32Array.from(samples[Math.floor(samples.length / 2)] > 0 ? [1, 0.02, 0] : [0, 0.02, 1]) }
+    const spans = Array.from({ length: 24 }, (_, i) => ({ startMs: i * 2000, endMs: i * 2000 + 800 }))
+    async function* audio() {
+      const x = new Float32Array(48 * RATE)
+      for (let i = 0; i < 24; i++) x.fill(i % 2 ? -0.5 : 0.5, Math.round(i * 2 * RATE), Math.round((i * 2 + 0.8) * RATE))
+      yield x
+    }
+    const r = await voiceTurns(audio(), spans, engine)
+    expect(r.voices).toBe(2)
+    expect(r.turns).toHaveLength(24)
+    const v = r.turns.map((t) => t.voice)
+    expect(new Set(v.filter((_, i) => i % 2 === 0)).size).toBe(1)
+    expect(new Set(v.filter((_, i) => i % 2 === 1)).size).toBe(1)
+    expect(v[0]).not.toBe(v[1])
   })
   it('one voice in the recording: short lines get none, as before', async () => {
     const engine: Engine = { embed: () => Float32Array.from([1, 0, 0]) }

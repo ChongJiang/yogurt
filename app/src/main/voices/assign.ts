@@ -93,7 +93,7 @@ export function nameVoices(lines: NamedLine[], turns: VoiceTurn[], voices: numbe
  * round, by how much each was heard); a voice with no number yet takes the next one. Only lines whose name changes
  * are given. With fewer than two voices there is nobody to tell apart: nothing is named.
  */
-export function liveNames(lines: NamedLine[], turns: VoiceTurn[], voices: number): Array<{ id: number; speaker: string }> {
+export function liveNames(lines: NamedLine[], turns: VoiceTurn[], voices: number, o: { /** the pass after the meeting: close the gaps a voice that merged left in the numbers, keeping their order */ compact?: boolean } = {}): Array<{ id: number; speaker: string }> {
   if (voices < 2) return []
   const voiceOf = voiceOfLines(lines, turns)
   // no name yet (me / null), or a Speaker N given before: a name from the call app is never changed
@@ -118,9 +118,17 @@ export function liveNames(lines: NamedLine[], turns: VoiceTurn[], voices: number
   for (const k of kept) { if (taken.has(k.label!)) continue; taken.add(k.label!); nameOf.set(k.v, k.label!) }
   let next = Math.max(0, ...lines.map((l) => Number(LABEL.exec(l.speaker ?? '')?.[1] ?? 0))) + 1
   for (const v of [...heard].sort((a, b) => a - b)) if (!nameOf.has(v)) nameOf.set(v, `Speaker ${next++}`)
+  // numbers in use; a merged voice can leave a gap (Speaker 1 and Speaker 3, no Speaker 2): close them, keeping their order
+  let number = (label: string) => label
+  if (o.compact) {
+    const used = [...new Set([...lines.filter((l) => LABEL.test(l.speaker ?? '')).map((l) => Number(LABEL.exec(l.speaker!)![1])), ...[...nameOf.values()].map((label) => Number(LABEL.exec(label)![1]))])].sort((a, b) => a - b)
+    const dense = new Map(used.map((n, i) => [n, `Speaker ${i + 1}`]))
+    number = (label) => dense.get(Number(LABEL.exec(label)![1])) ?? label
+    for (const [v, label] of nameOf) nameOf.set(v, number(label))
+  }
   return open.flatMap((l) => {
     const v = voiceOf.get(l.id)
-    const speaker = v == null ? undefined : nameOf.get(v)
+    const speaker = v != null ? nameOf.get(v) : o.compact && LABEL.test(l.speaker ?? '') ? number(l.speaker!) : undefined
     return speaker && speaker !== l.speaker ? [{ id: l.id, speaker }] : []
   })
 }

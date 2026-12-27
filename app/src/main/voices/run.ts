@@ -14,8 +14,10 @@ export const RATE = 16000
 /** how often progress is told, in seconds of audio read (main.log says how far a long recording has got) */
 const PROGRESS_S = 15
 const WIN_S = 1.5, HOP_S = 0.75
-/** a line shorter than this is not used to work out the voices: it is given to one of them afterwards (shortWindow) */
-const MIN_SPAN_S = 0.5
+/** a line shorter than this is not used to work out the voices: it is given to one of them afterwards (shortWindow).
+ * A short line's own audio is too little to sound like anyone (a 0.6 s line is a 0.6 s window): it is listened to in a
+ * window around its middle instead, never into the lines either side */
+const MIN_SPAN_S = 1.5
 /** what is listened to for such a line: up to this much around its middle. Its saved times are tighter than the speech
  * (a quick "Yeah, of course." is saved as a third of a second), so the quiet either side is taken in too */
 export const SHORT_WIN_S = 1.2
@@ -156,7 +158,14 @@ export async function namedLines(audio: AsyncIterable<Float32Array>, spans: Arra
 
 export async function voiceTurns(audio: AsyncIterable<Float32Array>, spans: Span[], engine: Engine, onProgress?: (seconds: number) => void, known?: (key: string) => Float32Array | undefined, level?: (affinity: number[][], p: number) => Promise<Level>): Promise<{ turns: VoiceTurn[]; voices: number; /** short lines given a voice afterwards: by their own audio, or by the line next to them */ short?: { byVoice: number; byNeighbour: number }; /** windows listened to now, and ones known from earlier */ windows?: { embedded: number; known: number } }> {
   const { sorted, brief, windows, embedded, reused } = await listen(audio, spans, engine, onProgress, known)
-  if (!windows.length) return { turns: [], voices: 0 }
+  if (!windows.length) {
+    // every line was too short to work voices out from (rapid back and forth): the windows around them are grouped
+    const heard = brief.filter((b) => b.emb)
+    if (heard.length < 4) return { turns: [], voices: 0 }
+    const { count, labels } = level ? await clusterVoicesWith(heard.map((b) => b.emb!), undefined, level) : clusterVoices(heard.map((b) => b.emb!))
+    const folded = foldSmall(heard.map((b, i) => ({ ms: b.endMs - b.startMs, emb: b.emb!, voice: labels[i] })))
+    return { turns: heard.map((b, i) => ({ startMs: b.startMs, endMs: b.endMs, voice: folded.voices[i] })), voices: folded.count }
+  }
 
   // each line's own average of its windows
   const lineOf = (span: number) => {
