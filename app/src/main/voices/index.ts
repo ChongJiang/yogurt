@@ -13,10 +13,12 @@ import type { VoicesRequest } from './worker'
  *
  * A room heard on one microphone (nothing from a call, shared/micVoice.ts inRoom) is what gets told apart, on the mic's
  * track: with two or more voices every one of them gets a number, the person's own too (nobody is guessed to be
- * "You"); with one voice the lines stay as they are. A call is never numbered: the mic is the person, the other side
- * is its own track, and the call app names people. The one use of voices there is carrying the names Zoom gives by who
- * is unmuted (unmuted.ts) to the rest of that voice's lines. A room's lines are also named while it records (live.ts):
- * this pass then names them again over the whole recording, keeping the numbers they already had (liveNames).
+ * "You"); with one voice the lines stay as they are. A recording of the computer's own sound with no call app (a talk
+ * show played on the Mac, captured on the other side's track) is told apart the same way, on that track. A call is
+ * never numbered: the mic is the person, the other side is its own track, and the call app names people. The one use
+ * of voices there is carrying the names Zoom gives by who is unmuted (unmuted.ts) to the rest of that voice's lines. A
+ * room's lines are also named while it records (live.ts): this pass then names them again over the whole recording,
+ * keeping the numbers they already had (liveNames).
  *
  * Each pass is a job in the model queue (notes/queue.ts), so it never runs next to the notes model's work, and on a
  * small Mac never while a meeting records. Most of the listening is done while the meeting records (precompute.ts).
@@ -26,9 +28,11 @@ import type { VoicesRequest } from './worker'
 /**
  * The grouping in use. Raised when it changes, so meetings told apart by an older one are done again where their
  * recording is still on the computer (catchUp), filling in only the lines that have no name. 2: lines under half a
- * second get a voice too (they were left as the person's own, or as Them).
+ * second get a voice too (they were left as the person's own, or as Them). 3: computer sound with no call app is told
+ * apart on the other side's track too; a quiet second voice is found beside a dominant one; a room in Chinese is not
+ * mistaken for a call because of a short line from the speakers.
  */
-export const VOICES_VERSION = 2
+export const VOICES_VERSION = 3
 
 /** The summary waits this long for the voices, so it is written with them; past it the summary goes first and the labels land after it */
 export const VOICES_WAIT_MS = 2 * 60_000
@@ -97,7 +101,7 @@ export function hookVoices(p: {
   /** passes the person stopped (stop): what follows a pass does not follow these */
   const halted = new Set<string>()
   /** the side to tell apart: the mic's in a room, the other side's on a call; and which of its lines have no name yet. The meeting's lines are read here, once */
-  const sideOf = (id: string, m?: { source?: string }) => {
+  const sideOf = (id: string, m?: { source?: string; app?: string | null }) => {
     const all = p.store.segments(id), room = inRoom(all), track: 'me' | 'them' = room ? 'me' : 'them'
     // told apart by an older pass: only the lines it left with no name are filled in. Nothing that has a name changes
     const fill = (p.passed?.version(id) ?? VOICES_VERSION) < VOICES_VERSION
@@ -106,11 +110,17 @@ export function hookVoices(p: {
     // beside the real names (the same person as Speaker 1 and Speaker 2) is worse than no name
     const named = !room && lines.some(s => !unnamed(s.speaker) && !LABEL.test(s.speaker!))
     // an uploaded recording is one file with no call behind it (a voice memo of a room), kept on the other side's track:
-    // it is numbered like a room (#328)
-    const numbers = room || (m ?? p.store.meeting(id))?.source === 'audio-file'
-    // named while it recorded (voices/live.ts): its Speaker numbers are provisional until this pass names the room again
-    const live = room && !!p.live?.(id) && !!p.passed && (p.passed.version(id) ?? 0) < VOICES_VERSION
-    return { room, track, open: room ? (s: string | null) => micBlank(s) || (live && LABEL.test(s ?? '')) : unnamed, fill, named, lines, numbers, live }
+    // it is numbered like a room (#328). A recording of the computer's own sound with no call app (no app, no names from
+    // a call) is numbered there too: a talk show played on the Mac has several voices to tell apart.
+    const meeting = m ?? p.store.meeting(id)
+    const systemSound = !room && !named && !meeting?.app
+    const numbers = room || meeting?.source === 'audio-file' || systemSound
+    // named while it recorded (voices/live.ts): its Speaker numbers are provisional until this pass names it again
+    const live = (room || systemSound) && !!p.live?.(id) && !!p.passed && (p.passed.version(id) ?? 0) < VOICES_VERSION
+    const open = room
+      ? (s: string | null) => micBlank(s) || (live && LABEL.test(s ?? ''))
+      : (s: string | null) => unnamed(s) || (live && LABEL.test(s ?? ''))
+    return { room, track, open, fill, named, lines, numbers, live }
   }
   /** the name the call app gave a line; none for a line with no name, or a number from an older pass */
   const given = (speaker: string | null) => (unnamed(speaker) || LABEL.test(speaker!) ? null : speaker)

@@ -31,6 +31,8 @@ describe('a room on one microphone', () => {
     expect(inRoom([seg('me', 'me', 'one two three four five six seven eight nine ten eleven'), seg('them', null, 'hm')])).toBe(true)
     expect(inRoom([seg('me', 'me'), seg('them', null)])).toBe(false)
     expect(inRoom([seg('them', null)])).toBe(false)
+    // computer sound captured in Chinese beside a muted mic: many lines on the other track, not a room
+    expect(inRoom([seg('me', 'me', 'The.'), ...Array.from({ length: 12 }, (_, i) => seg('them', null, '大家好今天我们讨论产品计划。', i * 2000))])).toBe(false)
     expect(inRoom([])).toBe(false)
   })
 })

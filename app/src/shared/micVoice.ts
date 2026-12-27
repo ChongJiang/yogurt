@@ -22,11 +22,21 @@ export const isMine = (l: Line): boolean => l.track === 'me' && micVoice(l) === 
 
 /** under this share of the words from the computer's sound, nobody was on a call: a room heard on the mic (a standup had 1%) */
 const ONE_MIC_SHARE = 0.1
-const wordCount = (s: string) => s.split(/\s+/).filter(Boolean).length
+/** written without spaces (Chinese) counts characters; a line of translated text is not one word */
+const sizeOf = (s: string) => s.replace(/\s+/g, '').length
 
-/** Nothing (or next to nothing) came from a call: everyone was in the room, on the microphone */
+/**
+ * Nothing (or next to nothing) came from the computer's sound: everyone was in the room, on the microphone.
+ * A tiny leak from the speakers is allowed (one line, or a few beside many mic lines), but a track with lines of its
+ * own beside a muted mic is computer sound (a talk show played on the Mac), not a room.
+ */
 export function inRoom(segments: Array<{ track: string; text: string }>): boolean {
-  let me = 0, them = 0
-  for (const s of segments) if (s.track === 'me') me += wordCount(s.text); else them += wordCount(s.text)
-  return me > 0 && them < (me + them) * ONE_MIC_SHARE
+  let me = 0, them = 0, mine = 0, theirs = 0
+  for (const s of segments) {
+    const n = sizeOf(s.text)
+    if (s.track === 'me') { me += n; if (n) mine++ }
+    else { them += n; if (n) theirs++ }
+  }
+  const total = me + them
+  return me > 0 && total > 0 && them < total * ONE_MIC_SHARE && (theirs <= 1 || theirs < (mine + theirs) * ONE_MIC_SHARE)
 }

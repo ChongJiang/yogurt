@@ -25,15 +25,16 @@ const alternating: LiveCluster = async (o) => ({ turns: o.spans.map((s, i) => ({
 const tones = (spans: Span[]): Array<[string, Float32Array]> => spans.map((s) => [`${s.startMs}-${s.endMs}`, new Float32Array([1, 0])])
 
 function setup(o: {
+  app?: string | null
   state?: 'recording' | 'stopped'
   on?: () => boolean
   model?: () => string | undefined
   backlogMs?: () => number
-  liveReady?: (id: string, track: 'me', spans: Span[]) => Promise<{ known: Array<[string, Float32Array]>; skipped?: string }>
+  liveReady?: (id: string, track: 'me' | 'them', spans: Span[]) => Promise<{ known: Array<[string, Float32Array]>; skipped?: string }>
   cluster?: LiveCluster
 } = {}) {
   const store = openStore(join(tmp(), 'yogurt.db')); stores.push(store)
-  const m = store.createMeeting({ title: 'Room', startedAt: 1, endedAt: null, eventId: null, app: null, attendees: [], state: o.state ?? 'recording' })
+  const m = store.createMeeting({ title: 'Room', startedAt: 1, endedAt: null, eventId: null, app: o.app === undefined ? 'Zoom' : o.app, attendees: [], state: o.state ?? 'recording' })
   const changed: string[] = [], logs: string[] = []
   const calls = { early: 0, cluster: 0 }
   const live = hookLiveVoices({
@@ -45,7 +46,8 @@ function setup(o: {
   })
   const add = (speaker: string | null, startMs: number, endMs: number, track: 'me' | 'them' = 'me') => store.addSegments([{ meetingId: m.id, track, startMs, endMs, text: 'Made-up words.', speaker }])
   const mic = () => store.segments(m.id).filter((s) => s.track === 'me').map((s) => s.speaker)
-  return { store, m, live, changed, logs, calls, add, mic }
+  const them = () => store.segments(m.id).filter((s) => s.track === 'them').map((s) => s.speaker)
+  return { store, m, live, changed, logs, calls, add, mic, them }
 }
 
 describe('live speaker labels for a room', () => {
@@ -100,6 +102,15 @@ describe('live speaker labels for a room', () => {
     expect(noModel.calls.early).toBe(0)
     const stopped = setup({ state: 'stopped' }); stopped.add('me', 0, 3000); stopped.live.saved(stopped.m.id); await wait(20)
     expect(stopped.calls.early).toBe(0)
+  })
+  it('names the voices of computer sound with no call app (a talk show played on the Mac) as they are saved', async () => {
+    const s = setup({ app: null })
+    s.add(null, 0, 3000, 'them'); s.add(null, 3500, 6500, 'them')
+    s.live.saved(s.m.id)
+    await until(() => expect(s.them()).toEqual(['Speaker 1', 'Speaker 2']))
+    expect(s.mic()).toEqual([])
+    expect(s.live.labeled(s.m.id)).toBe(true)
+    expect(s.store.speakerOrder(s.m.id)).toEqual(['Speaker 1', 'Speaker 2'])
   })
   it('does not name a call: the mic is the person, the other side is its own track', async () => {
     const s = setup()

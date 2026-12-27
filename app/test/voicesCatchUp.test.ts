@@ -35,8 +35,8 @@ function rig(o: { remember?: boolean; pause?: () => Promise<unknown>; log?: (lin
   const set = { on: true, model: '/models/voices/voice.onnx' as string | undefined, names: ['Me Myself'] }
   let at = 0
   /** a finished meeting: the mic's lines and the other side's, each with the name it has (null: none) */
-  const meeting = (lines: { mic?: Names; them?: Names; hidden?: Names }, m: { source?: string; recording?: boolean } = {}) => {
-    const made = store.createMeeting({ title: 'Sync', startedAt: ++at, endedAt: at + 1, eventId: null, app: null, attendees: [], state: 'stopped', ...(m.source ? { source: m.source } : {}) })
+  const meeting = (lines: { mic?: Names; them?: Names; hidden?: Names }, m: { source?: string; recording?: boolean; app?: string | null } = {}) => {
+    const made = store.createMeeting({ title: 'Sync', startedAt: ++at, endedAt: at + 1, eventId: null, app: m.app === undefined ? 'Zoom' : m.app, attendees: [], state: 'stopped', ...(m.source ? { source: m.source } : {}) })
     const line = (track: 'me' | 'them', hidden: boolean) => (speaker: string | null, i: number) => ({ meetingId: made.id, track, startMs: (track === 'me' ? 0 : 500) + i * 2000, endMs: 1800 + i * 2000, text: `Line number ${i + 1} of this side.`, speaker, ...(hidden ? { hidden } : {}) })
     store.addSegments([...(lines.mic ?? []).map(line('me', false)), ...(lines.them ?? []).map(line('them', false)), ...(lines.hidden ?? []).map(line('me', true))])
     if (m.recording !== false) { recordings.add(`${made.id}:me`); recordings.add(`${made.id}:them`) }
@@ -61,7 +61,8 @@ function rig(o: { remember?: boolean; pause?: () => Promise<unknown>; log?: (lin
     const lines = all.filter((s) => s.track === track)
     const given = (speaker: string | null) => (unnamed(speaker) || LABEL.test(speaker!) ? null : speaker)
     const named = !room && lines.some((s) => !unnamed(s.speaker) && !LABEL.test(s.speaker!))
-    const numbers = room || store.meeting(id)?.source === 'audio-file'
+    const meta = store.meeting(id)
+    const numbers = room || meta?.source === 'audio-file' || (!meta?.app && !named)
     const learns = named && !numbers && passed.get(id) === undefined && new Set(lines.map((s) => given(s.speaker)).filter(Boolean)).size >= 2
     const open = room ? micBlank : unnamed
     const due = learns || (!named && lines.some((s) => open(s.speaker)) && (numbers || unmutedPoints(store.recordingSpeakers(id), set.names).some((u) => u.open?.length)))

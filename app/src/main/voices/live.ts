@@ -1,6 +1,6 @@
 import type { Store } from '../store'
 import { inRoom } from '../../shared/micVoice'
-import { liveNames } from './assign'
+import { LABEL, liveNames, unnamed } from './assign'
 import { BACKLOG_MS } from './precompute'
 import type { Span, VoiceTurn } from './run'
 
@@ -18,7 +18,7 @@ import type { Span, VoiceTurn } from './run'
 export function hookLiveVoices(p: {
   store: Pick<Store, 'meeting' | 'segments' | 'setSegmentSpeakers' | 'speakerOrder'>
   /** the windows embedded so far for these lines, embedding what is new from the audio in memory (precompute.ts) */
-  early: { liveReady: (id: string, track: 'me', spans: Span[]) => Promise<{ known: Array<[string, Float32Array]>; skipped?: string }> }
+  early: { liveReady: (id: string, track: 'me' | 'them', spans: Span[]) => Promise<{ known: Array<[string, Float32Array]>; skipped?: string }> }
   /** the voices of the lines so far, grouped in a process of its own */
   cluster: (request: { spans: Span[]; known: Array<[string, Float32Array]> }) => Promise<{ turns: VoiceTurn[]; voices: number }>
   on: () => boolean
@@ -46,18 +46,24 @@ export function hookLiveVoices(p: {
     if (!p.on() || !p.model() || !recording(id)) return 'done'
     if (p.backlogMs() > BACKLOG_MS) return 'retry'
     const all = p.store.segments(id)
-    if (!all.length || !inRoom(all)) return 'done'
-    const lines = all.filter((l) => l.track === 'me')
+    if (!all.length) return 'done'
+    const room = inRoom(all)
+    const meeting = p.store.meeting(id)
+    const hasNames = !room && all.some((l) => l.track === 'them' && !unnamed(l.speaker) && !LABEL.test(l.speaker!))
+    // a room's mic, or computer sound with no call app (a talk show played on the Mac): numbered live
+    const track: 'me' | 'them' | null = room ? 'me' : (!meeting?.app && !hasNames ? 'them' : null)
+    if (!track) return 'done'
+    const lines = all.filter((l) => l.track === track)
     if (!lines.length) return 'done'
     const spans = lines.map((l) => ({ startMs: l.startMs, endMs: l.endMs }))
-    const { known, skipped } = await p.early.liveReady(id, 'me', spans)
+    const { known, skipped } = await p.early.liveReady(id, track, spans)
     if (skipped) return skipped === 'failed' ? 'done' : 'retry'
     if (!known.length) return 'done'
     const { turns, voices } = await p.cluster({ spans, known })
     if (!p.on() || !recording(id)) return 'done'
     // lines saved while the voices were grouped: they get the next round (saved marks the meeting dirty)
     const now = p.store.segments(id)
-    const mine = now.filter((l) => l.track === 'me')
+    const mine = now.filter((l) => l.track === track)
     if (mine.length !== lines.length || mine.some((l, i) => l.startMs !== lines[i].startMs || l.endMs !== lines[i].endMs)) return 'done'
     const named = liveNames(mine, turns, voices)
     if (!named.length) return 'done'
