@@ -75,7 +75,7 @@ describe('call-watch on the Teams desktop app (#111)', () => {
     const ask = swift.slice(swift.indexOf('func askTree'), swift.indexOf('func resetTrees'))
     // AXManualAccessibility is Electron's: the new Teams ignores it, as Chrome does
     expect(ask).not.toMatch(/if !id\.hasPrefix\("com\.microsoft\.teams"\) \{\s*AXUIElementSetAttributeValue\(app, "AXEnhancedUserInterface"/)
-    expect(ask).toMatch(/== \.success/)
+    expect(ask).toContain('AXEnhancedUserInterface')
     const windows = swift.slice(swift.indexOf('func callWindows'), swift.indexOf('func owningApp'))
     expect(windows).toMatch(/AXManualAccessibility[\s\S]*hasCallControl/)
   })
@@ -89,7 +89,7 @@ describe('call-watch on the Teams desktop app (#111)', () => {
     const loop = swift.slice(swift.indexOf('func watchCalls'))
     expect(loop).toMatch(/"error": [\s\S]*"windows"/)
   })
-  it("takes Teams' not-implemented answer to the ask as final: only a busy Teams is asked again, so the log is not stuck on it (#138)", () => {
+  it('asks a busy Teams (cannotComplete) again until it answers (#138)', () => {
     const ask = swift.slice(swift.indexOf('func askTree'), swift.indexOf('func resetTrees'))
     expect(ask).toContain('.cannotComplete')
   })
@@ -109,5 +109,46 @@ describe('call-watch on the Teams desktop app (#111)', () => {
     const copy = swift.slice(swift.indexOf('func axCopy'), swift.indexOf('let callControls'))
     expect(copy).toMatch(/n\["i"\] = x/)
     expect(copy).toContain('at(9)')
+  })
+})
+
+// The new Teams (26334 and later) draws its pages in a nested app of its own, "Microsoft Teams WebView"
+// (com.microsoft.teams2.helper): the app that owns the call window exposes only a native shell. Its page is built only
+// when read a moment after the ask, and the read is not allowed at all on macOS 27.3+ until the WebView app is added
+// to System & App Protection Override.
+describe('call-watch on the new Teams WebView app (#138)', () => {
+  it('reads the nested Microsoft Teams WebView app too, where the page is built, and asks it for its tree', () => {
+    expect(swift).toMatch(/func isTeamsWebView[\s\S]*?com\.microsoft\.teams2\.helper[\s\S]*?Microsoft Teams WebView\.app/)
+    expect(swift.slice(swift.indexOf('let chromium'), swift.indexOf('var askedTree'))).toContain('"com.microsoft.teams2.helper"')
+    expect(swift.slice(swift.indexOf('func watchCalls'))).toContain('isTeamsWebView')
+  })
+  it('reads again every 10 ms for a moment after asking Teams, since the page builds only when read just after the ask', () => {
+    expect(swift.slice(swift.indexOf('func watchCalls'))).toMatch(/usleep\(10_000\)/)
+  })
+  it('asks a Teams process again while its page stays closed, waiting longer each time up to 64 s', () => {
+    expect(swift).toMatch(/teamsAsks/)
+    const ask = swift.slice(swift.indexOf('func askTree'), swift.indexOf('func resetTrees'))
+    expect(ask).toMatch(/min\(64/)
+  })
+  it('turns AXEnhancedUserInterface back off at the end even when Teams answered the ask with an error', () => {
+    const ask = swift.slice(swift.indexOf('func askTree'), swift.indexOf('func resetTrees'))
+    expect(ask).not.toMatch(/if asked == \.success \{ enhanced\.append/)
+    expect(ask).toMatch(/enhanced\.append/)
+  })
+  it('stops asking a Teams process once its call window is found', () => {
+    expect(swift.slice(swift.indexOf('func watchCalls'))).toMatch(/askedTree\.insert/)
+  })
+  it("says in the log when Accessibility is not allowed to read the app (macOS 27.3+ System & App Protection Override)", () => {
+    const look = swift.slice(swift.indexOf('func hasCallControl'), swift.indexOf('func isMeetTitle'))
+    expect(look).toMatch(/\.apiDisabled/)
+    expect(look).toContain('System & App Protection Override')
+  })
+})
+
+describe('call-watch permission on macOS 27.3+ (scoped Accessibility)', () => {
+  it('says in the log when the app denies accessibility (-25211): the Teams WebView app must be allowed in System & App Protection Override', () => {
+    const ask = swift.slice(swift.indexOf('func askTree'), swift.indexOf('func resetTrees'))
+    expect(ask).toMatch(/\.apiDisabled/)
+    expect(ask).toContain('System & App Protection Override')
   })
 })

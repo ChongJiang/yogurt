@@ -43,6 +43,8 @@ const kindOf = (bundleId: string): CallKind | null => Object.values(APPS).find((
  * from its web view, a program not on the list, and was dropped). A browser showing Teams is read as Teams, not Meet.
  */
 export function kindFor(appId: string, windows: Array<{ title?: string }>, callApp: string | null): CallKind | null {
+  // the new Teams builds and shows its pages in a nested app of its own: Microsoft Teams WebView
+  if (appId === 'com.microsoft.teams2.helper') return 'teams'
   const kind = kindOf(appId) ?? (callApp ? APPS[callApp]?.kind ?? null : null)
   if (kind === 'meet' && windows.some((w) => /\bMicrosoft Teams\b|\|\s*Teams\b/i.test(w.title ?? ''))) return 'teams'
   return kind

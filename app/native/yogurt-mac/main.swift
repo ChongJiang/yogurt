@@ -294,26 +294,44 @@ func browserTitle(_ id: String) -> String? {
  * an assistive app asks, so they are asked the way screen readers do (AXManualAccessibility): see askTree.
  */
 let axKeys = [kAXRoleAttribute, kAXSubroleAttribute, kAXDescriptionAttribute, kAXTitleAttribute, kAXValueAttribute, kAXIdentifierAttribute, "AXDOMClassList", kAXChildrenAttribute, kAXSizeAttribute, "AXDOMIdentifier"] as [String]
-let chromium: Set<String> = ["com.google.Chrome", "company.thebrowser.Browser", "com.ardia.browser", "company.thebrowser.dia", "com.brave.Browser", "com.microsoft.edgemac", "com.microsoft.teams", "com.microsoft.teams2"]
+let chromium: Set<String> = ["com.google.Chrome", "company.thebrowser.Browser", "com.ardia.browser", "company.thebrowser.dia", "com.brave.Browser", "com.microsoft.edgemac", "com.microsoft.teams", "com.microsoft.teams2", "com.microsoft.teams2.helper"]
 var askedTree = Set<pid_t>()
+/// When each Teams process was last asked for its tree and how long to wait before asking again (1, 2, 4 … 64 s):
+/// a Teams page that has not opened is asked again.
+var teamsAsks: [pid_t: (at: Date, wait: TimeInterval)] = [:]
 
-/// Asks a Chromium or Electron app to build its page's accessibility tree, once per process. A browser is asked only
-/// once a window looks like a call. Teams is asked before checking for its Leave or Mute button, since those controls
-/// may not appear until it builds the tree (#111).
-func askTree(_ app: AXUIElement, _ r: NSRunningApplication, force: Bool = false) {
-  guard let id = callWatchBundleID(r), chromium.contains(id), !askedTree.contains(r.processIdentifier) else { return }
-  guard force || id.hasPrefix("com.microsoft.teams") else { return }
+/// Asks a Chromium or Electron app to build its page's accessibility tree. A browser is asked only once a window looks
+/// like a call. Teams is asked before checking for its Leave or Mute button, since those controls may not appear until
+/// it builds the tree (#111). Returns whether it asked now: the new Teams builds its page only when read a moment after
+/// the ask, so the caller reads again right after. A Teams process whose page stays closed is asked again, waiting
+/// longer each time.
+@discardableResult
+func askTree(_ app: AXUIElement, _ r: NSRunningApplication, force: Bool = false) -> Bool {
+  guard let id = callWatchBundleID(r), chromium.contains(id), !askedTree.contains(r.processIdentifier) else { return false }
+  guard force || id.hasPrefix("com.microsoft.teams") else { return false }
+  let teams = id.hasPrefix("com.microsoft.teams")
+  let pid = r.processIdentifier
+  if teams, let last = teamsAsks[pid], Date() < last.at.addingTimeInterval(last.wait) { return false }
   let manual = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
   // AXManualAccessibility is Electron's. Chrome, and the new Teams (Chromium in a web view, not Electron), can ignore it
   // and show only their own frame, never the page: a Meet call read 0 names that way, and a Teams call never had a Leave
   // button (#138). Screen readers ask with AXEnhancedUserInterface, which Chromium honours. It can slow window
   // animations in that app, so it is turned back off when the watch ends (resetTrees).
   let asked = AXUIElementSetAttributeValue(app, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
-  if asked == .success { enhanced.append(r.processIdentifier) }
-  // A busy app (Teams joining a call) can time out: it is asked again on the next reading until it answers. The new Teams
-  // answers neither ask (not implemented) and builds its page anyway, so that answer is final and not worth a log (#138).
-  if manual == .cannotComplete && asked == .cannotComplete { lastControlLook = "asking for the tree timed out" }
-  else { askedTree.insert(r.processIdentifier) }
+  // A busy app (Teams joining a call) can time out: it is asked again on the next reading until it answers.
+  if manual == .cannotComplete && asked == .cannotComplete { lastControlLook = "asking for the tree timed out"; return false }
+  // macOS 27.3+ scopes Accessibility per target app and answers -25211 for an app not chosen: say so, so the log names
+  // the permission the person has to grant (for Teams, Microsoft Teams WebView must be chosen).
+  if manual == .apiDisabled || asked == .apiDisabled {
+    let note = "not allowed to read the app's Accessibility (macOS 27.3+: System & App Protection Override)"
+    if !lastControlLook.contains(note) { lastControlLook += (lastControlLook.isEmpty ? "" : " | ") + note }
+  }
+  // The new Teams answers the ask with an error (-25208, not implemented) and still takes it: the flag is cleared when
+  // the watch ends whatever the app answered.
+  if !enhanced.contains(pid) { enhanced.append(pid) }
+  if teams { teamsAsks[pid] = (at: Date(), wait: min(64, (teamsAsks[pid]?.wait ?? 0.5) * 2)) }
+  else { askedTree.insert(pid) }
+  return true
 }
 
 /// the browsers asked with AXEnhancedUserInterface, to turn it back off when the watch ends
@@ -420,7 +438,7 @@ func hasCallControl(_ w: AXUIElement, budget: Int = 1500) -> Bool {
     if buttons.contains(where: isCallControl) { return true }
     note = "search saw buttons, none a call control"
   } else {
-    note = "search unavailable (\(err.rawValue))"
+    note = err == .apiDisabled ? "not allowed to read the app's Accessibility (macOS 27.3+: System & App Protection Override)" : "search unavailable (\(err.rawValue))"
   }
   var left = budget, queue = [w], pages = 0
   while !queue.isEmpty && left > 0 && Date() < callDiscoveryDeadline {
@@ -542,6 +560,13 @@ func callWatchBundleID(_ r: NSRunningApplication) -> String? {
   return "com.google.Chrome"
 }
 
+/// The new Teams builds and shows its pages in a nested app of its own, "Microsoft Teams WebView"
+/// (com.microsoft.teams2.helper); the app that owns the call window exposes only a native shell. Its renderer and GPU
+/// helpers share that bundle id, so only the app whose bundle is "Microsoft Teams WebView.app" holds the page.
+func isTeamsWebView(_ r: NSRunningApplication) -> Bool {
+  r.bundleIdentifier == "com.microsoft.teams2.helper" && r.bundleURL?.lastPathComponent == "Microsoft Teams WebView.app"
+}
+
 /// The app a process on the mic belongs to: itself, or the app above it (Zoom's CptHost runs under zoom.us)
 func owningApp(_ pid: pid_t, ids: [String]) -> NSRunningApplication? {
   var pid = pid
@@ -636,6 +661,11 @@ func watchCalls(every: Int, ids: [String], pids: [pid_t] = []) {
       if owners.contains(where: { $0.bundleIdentifier == "com.google.Chrome" }) {
         candidates += apps.filter { $0.bundleIdentifier != "com.google.Chrome" && callWatchBundleID($0) == "com.google.Chrome" }
       }
+      // The new Teams builds and shows its pages in a nested app of its own, "Microsoft Teams WebView": the call
+      // window's accessibility tree is read there, not in the app that owns the native window (#138).
+      if ids.contains(where: { $0.hasPrefix("com.microsoft.teams") }) {
+        candidates += apps.filter(isTeamsWebView)
+      }
       var seen = Set<pid_t>()
       let running = candidates.filter { seen.insert($0.processIdentifier).inserted }
         .sorted { a, b in a.processIdentifier == front && b.processIdentifier != front }
@@ -645,13 +675,27 @@ func watchCalls(every: Int, ids: [String], pids: [pid_t] = []) {
         guard Date() < callDiscoveryDeadline else { break }
         let app = AXUIElementCreateApplication(r.processIdentifier)
         AXUIElementSetMessagingTimeout(app, 0.3)
-        askTree(app, r)
+        let asked = askTree(app, r)
         guard let id = callWatchBundleID(r) else { continue }
-        let (wins, tab) = callWindows(app, id, installedMeet: id != r.bundleIdentifier) { askTree(app, r, force: true) }
-        if !wins.isEmpty { found = (r, app, wins, tab); break }
+        var result = callWindows(app, id, installedMeet: id != r.bundleIdentifier) { askTree(app, r, force: true) }
+        // The new Teams builds its page only when read a moment after the ask: a read at once misses, one a few
+        // milliseconds later opens it (#138). Read again every 10 ms for up to 0.4 s, as screen readers do, and not
+        // past this app's moment so the next one (the WebView, or the Teams app) still gets its turn.
+        if result.wins.isEmpty, asked, id.hasPrefix("com.microsoft.teams") {
+          let until = min(Date().addingTimeInterval(0.4), callDiscoveryDeadline)
+          while result.wins.isEmpty, Date() < until {
+            usleep(10_000)
+            result = callWindows(app, id, installedMeet: id != r.bundleIdentifier) { askTree(app, r, force: true) }
+          }
+        }
+        if !result.wins.isEmpty { found = (r, app, result.wins, result.tab); break }
         if teams == nil, id.hasPrefix("com.microsoft.teams") { teams = (id, app, r.processIdentifier) }
       }
       if let (target, app, wins, tab) = found, let id = callWatchBundleID(target) {
+        // a Teams process that showed its call window needs no more asks, nor does the other Teams app (host or WebView)
+        if id.hasPrefix("com.microsoft.teams") {
+          for r in running where (callWatchBundleID(r) ?? "").hasPrefix("com.microsoft.teams") { askedTree.insert(r.processIdentifier) }
+        }
         askTree(app, target, force: true)
         // Asking the whole browser can still leave only its tabs and sidebar; asking the window itself makes it build
         // the page (tested on a live Meet call in Ardia, #123). It is one cheap call, so every reading asks again.

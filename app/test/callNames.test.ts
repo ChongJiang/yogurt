@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openStore, type Meeting, type Store } from '../src/main/store'
-import { hookCallNames, watchIds, type WatchLine } from '../src/main/callNames'
+import { hookCallNames, kindFor, watchIds, type WatchLine } from '../src/main/callNames'
 import { readCall, type AxNode } from '../src/main/callNames/parse'
 import { attendeeMembership } from '../src/shared/people'
 
@@ -101,6 +101,13 @@ describe('watchIds: only the call app the meeting is in', () => {
     // Dia (The Browser Company, Chromium) too (#131)
     expect(watchIds('Dia')).toEqual(['company.thebrowser.dia'])
     expect(watchIds(null)).toContain('company.thebrowser.dia')
+  })
+})
+
+describe('kindFor: the new Teams builds its page in a nested app', () => {
+  it('reads Microsoft Teams WebView (com.microsoft.teams2.helper) as Teams, even before the meeting names its app', () => {
+    expect(kindFor('com.microsoft.teams2.helper', [], null)).toBe('teams')
+    expect(kindFor('com.microsoft.teams2.helper', [], 'Teams')).toBe('teams')
   })
 })
 
