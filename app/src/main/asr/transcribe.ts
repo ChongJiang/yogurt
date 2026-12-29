@@ -288,95 +288,68 @@ function fullWidthMarks(text: string, comma: string): string {
   return out
 }
 
-type Place = { from: number; to: number }
+type Word = { text: string; start: number; end: number }
 
 /**
- * Where each of Cohere's words sits in its full text, one after another: [from, to) in it, or null for a word whose
- * text is not there. In Chinese and Japanese its words drop the punctuation and miss characters the text has, so each
- * word is matched character by character back into the text.
+ * Where each of Cohere's words sits in its full text, one after another ([from, to) in it). Its Chinese and Japanese
+ * words drop the punctuation and miss characters the text has, so each is matched character by character; a word not
+ * found there goes.
  */
-function wordPlaces(text: string, words: Array<{ text: string }>): Array<Place | null> {
+function placed(text: string, words: Word[]): Array<Word & { from: number; to: number }> {
+  const out: Array<Word & { from: number; to: number }> = []
   let at = 0
-  return words.map((w) => {
+  for (const w of words) {
     let from = -1, p = at
     for (const ch of w.text.trim()) {
       const i = text.indexOf(ch, p)
-      if (i < 0) return null
+      if (i < 0) { from = -1; break }
       if (from < 0) from = i
       p = i + ch.length
     }
-    if (from < 0) return null
-    at = p
-    return { from, to: p }
-  })
-}
-
-/** where one word's text ends: right before the next word, less the spaces in front of it (they start the next word) */
-function wordEnd(text: string, cur: Place, next: Place): number {
-  let b = next.from
-  while (b > cur.to && /\s/.test(text[b - 1])) b--
-  return b
+    if (from >= 0) { out.push({ ...w, from, to: p }); at = p }
+  }
+  return out
 }
 
 /**
  * Chinese and Japanese as lines: the full text with its punctuation (full-width, comma as Chinese or Japanese writes it),
- * a line per sentence, and Cohere's words only for when each part was said (each word's text is the stretch of the full
- * text it stands for, punctuation and characters its words lost included). A short chunk's lead-in text is left out;
- * seconds is the chunk's own length.
+ * a line per sentence. Each word takes the full text up to the next word, so punctuation and characters its words lost
+ * come back; a sentence end between two words goes with the first. A short chunk's lead-in text is left out; seconds is
+ * the chunk's own length.
  */
-function unspacedSegments(text: string, words: Array<{ text: string; start: number; end: number }>, leadS: number, seconds: number, comma: string): HeardSegment[] {
-  if (!text) return []
-  const places = wordPlaces(text, words)
+function unspacedSegments(text: string, words: Word[], leadS: number, seconds: number, comma: string): HeardSegment[] {
   const full = fullWidthMarks(text, comma)
-  const all = words.map((w, i) => ({ start: Math.max(0, w.start - leadS), end: Math.max(0, w.end - leadS), keep: (w.start + w.end) / 2 >= leadS, place: places[i] }))
-  const kept = all.filter((w) => w.keep && w.place)
-  // a short chunk's lead-in (leadIn): what was said there is not this chunk's text
-  if (words.length && !all.some((w) => w.keep)) return []
-  let from = 0, to = text.length
-  if (kept.length) {
-    from = kept[0].place!.from
-    let last = 0
-    for (let i = 0; i < all.length; i++) if (all[i].keep && all[i].place) last = i
-    to = all.slice(last + 1).find((w) => w.place)?.place!.from ?? text.length
+  const ends = [...full.matchAll(UNSPACED_SENTENCE_END)].map((m) => ({ at: m.index, end: m.index + m[0].length }))
+  let ws = placed(text, words)
+  if (!ws.length) {
+    // no word times (their alignment failed): a word per sentence, sharing the chunk's time by their length
+    const cuts = [0, ...ends.map((e) => e.end), text.length]
+    let t = leadS
+    ws = placed(text, cuts.slice(1).map((b, i) => text.slice(cuts[i], b)).filter((s) => s.trim())
+      .map((s) => ({ text: s, start: t, end: (t += (seconds * s.length) / text.length) })))
   }
-  const slice = full.slice(from, to)
-  const found: Array<{ from: number; to: number; words: typeof kept }> = []
-  let at = 0
-  const add = (end: number) => {
-    if (end <= at) return
-    const a = from + at, b = from + end
-    if (slice.slice(at, end).trim()) found.push({ from: a, to: b, words: kept.filter((w) => w.place!.to > a && w.place!.from < b) })
-    at = end
-  }
-  for (const m of slice.matchAll(UNSPACED_SENTENCE_END)) add(m.index + m[0].length)
-  add(slice.length)
-  const segs = found.map((s) => {
-    const ws = s.words.map((w) => w.place!)
-    const bounds = ws.map((p, k) => (k === 0 ? s.from : Math.max(s.from, wordEnd(full, ws[k - 1], p))))
-    bounds.push(Math.max(bounds.at(-1) ?? s.from, s.to))
-    return {
-      start: s.words.length ? s.words[0].start : -1,
-      end: s.words.length ? s.words.at(-1)!.end : -1,
-      text: full.slice(s.from, s.to),
-      words: s.words.map((w, k) => ({ word: full.slice(bounds[k], bounds[k + 1]), start: w.start, end: w.end })),
-    }
+  // where each word's text starts: after the last sentence end since the word before, else before the spaces in front of it
+  const cuts = ws.map((w, i) => {
+    if (!i) return 0
+    const last = ends.filter((e) => e.at >= ws[i - 1].to && e.end <= w.from).at(-1)
+    let b = w.from
+    while (!last && b > ws[i - 1].to && /\s/.test(full[b - 1])) b--
+    return last?.end ?? b
   })
-  if (!segs.some((s) => s.start >= 0)) {
-    // no word times at all: the sentences share the chunk's time by their length
-    const total = segs.reduce((n, s) => n + s.text.length, 0) || 1
-    let t = 0
-    for (const s of segs) { s.start = t; t += (seconds * s.text.length) / total; s.end = t }
-  } else {
-    // a sentence whose words were all lost takes the time between its neighbours
-    let prev = 0
-    for (let i = 0; i < segs.length; i++) {
-      if (segs[i].start >= 0) { prev = segs[i].end; continue }
-      const next = segs.slice(i + 1).find((s) => s.start >= 0)
-      segs[i].start = prev
-      segs[i].end = next ? Math.max(prev, next.start) : seconds
-    }
-  }
-  return segs.map((s) => ({ start: s.start, end: s.end, text: s.text, words: s.words }))
+  cuts.push(full.length)
+  const out: HeardSegment[] = []
+  let open: HeardSegment | undefined
+  ws.forEach((w, i) => {
+    // a short chunk's lead-in (leadIn): what was said there is not this chunk's text
+    if ((w.start + w.end) / 2 < leadS) return
+    const word = { word: full.slice(cuts[i], cuts[i + 1]), start: Math.max(0, w.start - leadS), end: Math.max(0, w.end - leadS) }
+    if (!open) { open = { start: word.start, end: word.end, text: '', words: [] }; out.push(open) }
+    open.text += word.word
+    open.end = word.end
+    open.words!.push(word)
+    if (ends.some((e) => e.end === full.slice(0, cuts[i + 1]).trimEnd().length)) open = undefined
+  })
+  return out
 }
 
 /**

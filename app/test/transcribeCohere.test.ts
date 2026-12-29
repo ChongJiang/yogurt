@@ -78,6 +78,12 @@ describe('Chinese and Japanese keep their punctuation and get a line per sentenc
     expect(r?.map((l) => l.words?.map((w) => w.text).join(''))).toEqual(['利润率很低。', '今天讨论销售！'])
   })
 
+  it('a sentence whose first characters were lost still starts its own line', async () => {
+    const co = await stub(() => unspacedSays('很低。今天讨论。', [['很', 0, 0.2], ['低', 0.2, 0.4], ['讨论', 1.0, 1.3]]))
+    const r = await createCohereReader(co)(chunk('them', 0), 'zh')
+    expect(r?.map((l) => l.text)).toEqual(['很低。', '今天讨论。'])
+  })
+
   it('keeps the spaces around Latin words in Chinese text', async () => {
     const co = await stub(() => unspacedSays('热销的Model 3很好。', [
       ['热', 0, 0.1], ['销', 0.1, 0.2], ['的', 0.2, 0.3], ['M', 0.3, 0.4], ['od', 0.4, 0.5], ['el', 0.5, 0.6],
